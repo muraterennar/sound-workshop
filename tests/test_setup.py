@@ -398,3 +398,14 @@ def test_a_speech_program_can_be_added_as_a_voice_used_and_removed(tmp_path, mon
     assert voice.model_voices() == []
     with pytest.raises(voice.VoiceError):
         voice.remove_voice("My-Narrator")
+
+
+def test_a_piper_voice_without_a_language_entry_is_still_listed(tmp_path):
+    for name, config in (("tr_TR-cem-high", {"audio": {"sample_rate": 24000}, "espeak": {"voice": "tr"}}),
+                         ("somebody", {"audio": {"sample_rate": 22050}, "espeak": {"voice": "de"}}),
+                         ("official", {"audio": {}, "language": {"code": "en_GB"}}),
+                         ("junk", ["not", "a", "voice"])):
+        (tmp_path / f"{name}.onnx").write_bytes(b"x")
+        (tmp_path / f"{name}.onnx.json").write_text(json.dumps(config))
+    found = {v["name"]: v["locale"] for v in voice.model_voices(tmp_path)}
+    assert found == {"tr_TR-cem-high": "tr_TR", "somebody": "de_DE", "official": "en_GB"}

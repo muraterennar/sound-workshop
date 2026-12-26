@@ -83,9 +83,16 @@ def model_voices(folder: Path | None = None) -> list[dict]:
         config = model.with_name(model.name + ".json")
         try:
             info = json.loads(config.read_text(encoding="utf-8"))
-            locale = str(info["language"]["code"])
-        except (OSError, ValueError, KeyError, TypeError):
+            if not isinstance(info, dict) or not {"language", "audio", "espeak", "phoneme_id_map"} & set(info):
+                raise ValueError("not a Piper voice")
+        except (OSError, ValueError):
             continue  # not a complete Piper voice
+        # Voices trained by others often leave the language out; the file name usually has it.
+        code = (info.get("language") or {}).get("code") if isinstance(info.get("language"), dict) else None
+        named = re.match(r"([a-z]{2})[_-]([A-Z]{2})\b", model.stem)
+        spoken = str((info.get("espeak") or {}).get("voice", "")) if isinstance(info.get("espeak"), dict) else ""
+        locale = str(code or (f"{named.group(1)}_{named.group(2)}" if named else "")
+                     or {"tr": "tr_TR", "de": "de_DE", "en-us": "en_US", "en": "en_GB"}.get(spoken, spoken) or "en_US")
         voices.append({"name": model.stem, "locale": locale, "quality": "neural", "engine": "piper",
                        "path": str(model)})
     for spec in sorted(folder.glob("*.voice.json")):
