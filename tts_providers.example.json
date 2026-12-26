@@ -1,0 +1,23 @@
+{
+  "providers": [
+    {
+      "name": "my-service",
+      "type": "http",
+      "url": "http://127.0.0.1:8004/tts",
+      "voices": [
+        {"name": "narrator", "locale": "en_US"},
+        {"name": "anlatici", "locale": "tr_TR"}
+      ],
+      "performs_emotion": true,
+      "fallback": true,
+      "timeout": 120
+    },
+    {
+      "name": "my-script",
+      "type": "command",
+      "command": "/path/to/env/bin/python /path/to/tts_wrapper.py --text {text} --out {out} --voice {voice} --emotion {emotion} --reference {reference}",
+      "voices": [{"name": "default", "locale": "en_US"}],
+      "fallback": true
+    }
+  ]
+}

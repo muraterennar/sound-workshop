@@ -379,3 +379,22 @@ def test_window_closes_cleanly_while_a_job_is_still_running(tmp_path):
         "qa.exec(); print('closed cleanly')\n")
     done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0 and "closed cleanly" in done.stdout, done.stderr[-400:]
+
+
+def test_a_speech_program_can_be_added_as_a_voice_used_and_removed(tmp_path, monkeypatch):
+    import sys
+    monkeypatch.setattr(voice, "VOICES_DIR", tmp_path / "voices")
+    wrapper = ROOT / "docs" / "examples" / "tts_wrapper.py"
+    for bad_name, bad_command in (("", "x {text} {out}"), ("ok", "x {text}"), ("ok", "x {out}"), ("ok", 'x "{text} {out}')):
+        with pytest.raises(voice.VoiceError):
+            voice.add_program_voice(bad_name, "en_US", bad_command)
+    voice.add_program_voice("My Narrator!", "en_US", f"{sys.executable} {wrapper} --text {{text}} --out {{out}} "
+                            "--emotion {emotion} --reference {reference}")
+    added = voice.model_voices()
+    assert [v["name"] for v in added] == ["My-Narrator"] and added[0]["engine"] == "command"
+    audio = voice.render_line({"voice": "My-Narrator", "text": "hello there", "emotion": "sad"})
+    assert len(audio) > engine.SR * 0.3                       # the example wrapper really produced a WAV
+    voice.remove_voice("My-Narrator")
+    assert voice.model_voices() == []
+    with pytest.raises(voice.VoiceError):
+        voice.remove_voice("My-Narrator")

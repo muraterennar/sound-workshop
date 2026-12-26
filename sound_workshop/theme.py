@@ -33,6 +33,7 @@ TYPE_COLOR = {
     "music": ("#2F6FDE", "#7DB0FF"),
     "voice": ("#178A5E", "#57DBA6"),
     "code": ("#7B4BC9", "#C6A2FF"),
+    "import": ("#55626A", "#C9D6DB"),
 }
 UI_FONT = "Avenir Next"
 HEAD_FONT = "Avenir Next Condensed"

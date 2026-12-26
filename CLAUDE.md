@@ -35,7 +35,8 @@ and the same library (`library/`, not in git).
   `reference.py` (the text assistants read). See the `extend-sound-engine` skill.
 - An interface change is not done until its screenshots have been looked at
   (`check-ui`).
-- `library/` is the user's own sounds and `voices/` their voice models: never commit either; tests and scripts use a
+- `library/`, `voices/` and `tts_providers.json` are the user's own sounds, voice models and
+  provider settings: never commit them; tests and scripts use a
   temporary library (`SOUND_WORKSHOP_LIBRARY`).
 
 ## Skills

@@ -49,6 +49,7 @@ TOOLS = [
     ("play_sound / stop_playback", N_("Plays a sound on the speakers / stops it")),
     ("export_sounds", N_("Copies sounds into a game folder and writes the manifest")),
     ("delete_sound", N_("Deletes a sound from the library")),
+    ("import_voice_take", N_("Brings a WAV made elsewhere into the library")),
     ("wait_for_request / finish_request", N_("Picks up requests you send from this window")),
     ("open_app", N_("Opens this window")),
 ]

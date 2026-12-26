@@ -39,7 +39,8 @@ silently fall back to a different audio tool.
 | `make_sound_from_code(name, description, code, kind)` | Python `render(sr)` for sounds a recipe cannot express |
 | `update_sound(sound_id, recipe)` | Re-render in place while iterating |
 | `get_sound(sound_id)` | A sound's recipe, to edit it |
-| `list_voices(language)` | Installed voices and their locales |
+| `list_voices(language)` | Every voice, its locale, quality and provider |
+| `import_voice_take(wav_path, name, ...)` | Bring a WAV made elsewhere into the library |
 | `play_sound(sound_id, take)` / `stop_playback` | Play it on the user's speakers |
 | `export_sounds(sound_ids, destination, format)` | Copy into the game project + `manifest.json` |
 | `wait_for_request` / `list_requests` / `finish_request` | Requests the user sends from the window |
@@ -93,7 +94,9 @@ the text's language or the words come out mangled. When a language has a single 
 apart with `pitch` and `effect`. Give every line the `emotion` and `intensity` the
 character has at that moment, and let them change through the scene: that is the
 difference between a scene that is performed and one that is read out. Never put
-stage directions in `text` — they are read aloud.
+stage directions in `text` — they are read aloud. If the result carries
+`warnings`, an external speech provider was not running and the system voice
+read instead: tell the user, do not pretend the intended voice was used.
 
 ## When it is not this skill
 

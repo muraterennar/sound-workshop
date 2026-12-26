@@ -53,21 +53,23 @@ names = [v["name"] for v in voice.list_voices() if v["locale"].startswith("en_")
 if names:
     ids["voice"] = add("voice", presets.scene("Cashier: We are closing.\nCustomer: I wanted one more thing.",
                                               names[:2], title="closing_time"), "two lines at the till")
+ids["import"] = lib.import_audio(lib.get(ids["sfx"])["files"][0], "narrator_line_from_elsewhere",
+                                lines=[{"speaker": "Narrator", "text": "It was a quiet night."}])["id"]
 win.inbox.add("a heavy metal door slamming shut, stone corridor")
 done = win.inbox.add("footsteps on gravel, four takes")
 win.inbox.finish(win.inbox.claim(done["id"])["id"], [ids["sfx"]], "Made a set of four footsteps.")
-for n, key in enumerate(["sfx", "music", "voice", "code"], start=2):
+for n, key in enumerate(["sfx", "music", "voice", "code", "import"], start=2):
     if key in ids:
         win._refresh_library(ids[key])
         shot(f"{n}_{key}")
 win.search.setText("nothing-like-this")
-shot("6_search_empty")
+shot("7_search_empty")
 win.search.clear()
 win._refresh_library(ids["sfx"])
 win._refresh_requests(announce=False)
 for index in range(win.tabs.count()):
     win.tabs.setCurrentIndex(index)
-    shot(f"7_tab_{index}")
+    shot(f"8_tab_{index}")
 print(out)
 QTimer.singleShot(0, qa.quit)
 qa.exec()

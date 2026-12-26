@@ -68,7 +68,7 @@ def N_(text: str) -> str:
     return text
 
 
-def tr(text: str, **values) -> str:
+def tr(text: str, /, **values) -> str:  # positional-only, so a placeholder may itself be called {text}
     out = _catalogue.get(text, text)
     if values:
         try:

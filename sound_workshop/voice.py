@@ -106,13 +106,22 @@ _LANGUAGE_SUFFIX = re.compile(r"\s*\([^()]*\([^()]*\)\)\s*$")
 
 
 def list_voices() -> list[dict]:
-    """Voices installed on this Mac, best first:
-    [{'name': 'Samantha', 'locale': 'en_US', 'quality': 'standard'}, ...].
+    """Every voice a line can name, best first:
+    [{'name', 'locale', 'quality', 'engine', 'provider'}, ...].
 
-    `name` is what a line's `voice` field holds. It is unique: a voice that exists
-    for several languages is listed once per language as "Eddy (de_DE)". Higher-
-    quality downloads keep their marker, e.g. "Yelda (Enhanced)", and sort first.
+    Voices from external providers and voice models come first, then the macOS
+    voices. `name` is what a line's `voice` field holds and is unique.
     """
+    from . import tts
+    return tts.all_voices()
+
+
+def system_voices() -> list[dict]:
+    """The macOS voices, best first. A voice that exists for several languages is
+    listed once per language as "Eddy (de_DE)"; higher-quality downloads keep
+    their marker, e.g. "Yelda (Enhanced)", and sort first."""
+    if _SYSTEM_VOICES:
+        return [dict(v) for v in _SYSTEM_VOICES]
     try:
         out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=20).stdout
     except (OSError, subprocess.TimeoutExpired) as e:
@@ -139,9 +148,16 @@ def list_voices() -> list[dict]:
     voices.sort(key=lambda v: (v["quality"] != "enhanced", v["name"] in NOVELTY))
     for v in voices:
         v["engine"] = "macos"
-    added = [{k: v[k] for k in ("name", "locale", "quality", "engine")} for v in model_voices()]
-    taken = {v["name"] for v in added}
-    return added + [v for v in voices if v["name"] not in taken]  # models the user added come first
+    _SYSTEM_VOICES[:] = voices
+    return [dict(v) for v in voices]
+
+
+_SYSTEM_VOICES: list[dict] = []
+
+
+def forget_voices() -> None:
+    """Ask macOS again next time: the user may have downloaded a voice."""
+    _SYSTEM_VOICES.clear()
 
 
 _SAY_NAMES: dict[str, str] = {}
@@ -154,7 +170,7 @@ def say_name(voice: str) -> str:
     """The exact name the `say` command wants for one of our voice names."""
     if voice and voice not in _SAY_NAMES:
         try:
-            list_voices()
+            system_voices()
         except VoiceError:
             pass
     return _SAY_NAMES.get(voice, voice)
@@ -175,48 +191,37 @@ def _model(voice: str) -> dict | None:
     return next((m for m in model_voices() if m["name"] == voice), None) if voice else None
 
 
-def acts_itself(voice: str) -> bool:
-    """A speech program that takes the emotion as an argument performs it itself."""
-    model = _model(voice)
-    return bool(model and model["engine"] == "command" and "{emotion}" in model["command"])
+def acts_itself(voice: str, provider: str = "") -> bool:
+    """Whether the engine behind this voice performs the emotion itself."""
+    from . import tts
+    try:
+        owner, name = tts.find(voice, provider)
+    except VoiceError:
+        return False
+    return owner.performs_emotion(name)
 
 
-def reference_clip(voice: str, emotion: str) -> str:
-    """A short recording of this voice in this emotion, for engines that copy a tone from one:
+def reference_clip(voice: str, emotion: str, given: str = "") -> str:
+    """A short recording for engines that copy a tone from one. `given` is a line's own
+    `ref_audio` (an absolute path, or a file name in the voices folder); otherwise
     voices/<voice>/<emotion>.wav, falling back to neutral.wav. Empty when there is none."""
+    if given:
+        clip = Path(given).expanduser()
+        clip = clip if clip.is_absolute() else VOICES_DIR / clip
+        if clip.is_file() and clip.suffix.lower() == ".wav":
+            return str(clip)
     for name in (emotion, "neutral"):
-        clip = VOICES_DIR / voice / f"{name}.wav"
+        clip = VOICES_DIR / voice.replace(":", "-") / f"{name}.wav"
         if voice and clip.is_file():
             return str(clip)
     return ""
 
 
-def _speak(text: str, voice: str, rate: float, emotion: str = "neutral", intensity: float = 0.0,
-           lively: float = 0.0) -> np.ndarray:
-    model = _model(voice)
+# The three ways a line gets read on this machine. tts.py wraps them as providers.
+def say_line(text: str, voice: str, rate: float) -> np.ndarray:
+    """Read with a macOS voice."""
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "line.wav"
-        if model and model["engine"] == "piper":
-            if not piper_installed():
-                raise VoiceError(tr("The voice '{voice}' needs the Piper speech engine, which is not installed.",
-                                    voice=voice))
-            # Piper speaks at one pace per voice; length-scale stretches it (1.0 = the voice's own pace).
-            scale = engine._clamp(175.0 / rate, 0.4, 2.5)
-            # The two noise scales are how freely the voice varies its melody and its timing.
-            melody = engine._clamp(0.667 + 0.6 * lively, 0.3, 1.1)
-            timing = engine._clamp(0.8 + 0.5 * lively, 0.4, 1.2)
-            return _run_speech([sys.executable, "-m", PIPER, "-m", model["path"], "-f", str(path),
-                                "--length-scale", f"{scale:.3f}", "--noise-scale", f"{melody:.3f}",
-                                "--noise-w-scale", f"{timing:.3f}", "--", text], path, voice)
-        if model:  # any other speech program; no shell, so the text cannot inject anything
-            values = {"{text}": text, "{out}": str(path), "{rate}": str(int(rate)), "{emotion}": emotion,
-                      "{intensity}": f"{intensity:.2f}", "{reference}": reference_clip(voice, emotion)}
-            parts = []
-            for part in shlex.split(model["command"]):
-                for key, value in values.items():
-                    part = part.replace(key, value)
-                parts.append(part)
-            return _run_speech(parts, path, voice)
         cmd = ["say", "-o", str(path), "--data-format=LEI16@44100", "-r", str(int(rate))]
         if voice:
             cmd += ["-v", say_name(voice)]
@@ -229,6 +234,56 @@ def _speak(text: str, voice: str, rate: float, emotion: str = "neutral", intensi
             raise VoiceError(tr("Could not read with the voice '{voice}': {error}", voice=voice,
                                 error=proc.stderr.strip() or tr("unknown error")))
         return engine.read_wav(path)
+
+
+def piper_line(model_path: str, text: str, rate: float, lively: float, voice: str) -> np.ndarray:
+    """Read with a Piper voice model."""
+    if not piper_installed():
+        raise VoiceError(tr("The voice '{voice}' needs the Piper speech engine, which is not installed.",
+                            voice=voice))
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "line.wav"
+        # Piper speaks at one pace per voice; length-scale stretches it (1.0 = the voice's own pace).
+        scale = engine._clamp(175.0 / rate, 0.4, 2.5)
+        # The two noise scales are how freely the voice varies its melody and its timing.
+        melody = engine._clamp(0.667 + 0.6 * lively, 0.3, 1.1)
+        timing = engine._clamp(0.8 + 0.5 * lively, 0.4, 1.2)
+        return _run_speech([sys.executable, "-m", PIPER, "-m", model_path, "-f", str(path),
+                            "--length-scale", f"{scale:.3f}", "--noise-scale", f"{melody:.3f}",
+                            "--noise-w-scale", f"{timing:.3f}", "--", text], path, voice)
+
+
+def command_line(command: str, text: str, rate: float, emotion: str, intensity: float, reference: str,
+                 voice: str, engine_voice: str = "") -> np.ndarray:
+    """Read with any speech program. No shell is involved, so the text cannot inject anything."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "line.wav"
+        values = {"{text}": text, "{out}": str(path), "{rate}": str(int(rate)), "{emotion}": emotion,
+                  "{intensity}": f"{intensity:.2f}", "{reference}": reference, "{voice}": engine_voice or voice}
+        parts = []
+        for part in shlex.split(command):
+            for key, value in values.items():
+                part = part.replace(key, value)
+            parts.append(part)
+        return _run_speech(parts, path, voice)
+
+
+# Notes for the user about a line that was read differently from how it was asked,
+# for example by the system voice because an external service was not running.
+WARNINGS: list[str] = []
+
+
+def take_warnings() -> list[str]:
+    notes = list(dict.fromkeys(WARNINGS))
+    WARNINGS.clear()
+    return notes
+
+
+def _speak(text: str, voice: str, rate: float, emotion: str = "neutral", intensity: float = 0.0,
+           lively: float = 0.0, provider: str = "", reference: str = "") -> np.ndarray:
+    from . import tts
+    return tts.speak(text, voice, rate=rate, emotion=emotion, intensity=intensity, lively=lively,
+                     provider=provider, reference=reference)
 
 
 def _effect(x: np.ndarray, name: str, rng: np.random.Generator) -> np.ndarray:
@@ -348,15 +403,17 @@ def render_line(line: dict) -> np.ndarray:
     if not text:
         raise VoiceError(tr("An empty line cannot be read."))
     voice = str(line.get("voice", "") or "")
+    provider = str(line.get("provider", "") or "")
     emotion, feel, k = emotion_of(line)
-    if acts_itself(voice):  # the engine performs the emotion; do not act on top of it
+    if acts_itself(voice, provider):  # the engine performs the emotion; do not act on top of it
         feel = {}
     rate = engine._clamp(engine._num(line, "rate", 175.0) * (1.0 + feel.get("rate", 0.0) * k), 80.0, 400.0)
     pitch = engine._clamp(engine._num(line, "pitch", 0.0) + feel.get("pitch", 0.0) * k, -12.0, 12.0)
     factor = 2.0 ** (pitch / 12.0)
     # Resampling changes speed along with pitch; reading at the inverse rate
     # first means only the pitch ends up changed.
-    x = _speak(text, voice, rate / factor, emotion, k, feel.get("lively", 0.0) * k)
+    x = _speak(text, voice, rate / factor, emotion, k, feel.get("lively", 0.0) * k, provider,
+               reference_clip(voice, emotion, str(line.get("ref_audio", "") or "")))
     if abs(factor - 1.0) > 1e-3:
         x = signal.resample(x, max(1, int(len(x) / factor)))
     # A man's voice is about ten semitones below a woman's but his resonances only about
@@ -444,3 +501,34 @@ def voice_card_url(name: str) -> str:
     """Where a downloadable voice's licence and origin are stated."""
     m = re.fullmatch(r"(([a-z]{2,3})_[A-Z]{2})-([\w.]+)-([a-z_]+)", name)
     return f"{PIPER_VOICES_URL}/{m.group(2)}/{m.group(1)}/{m.group(3)}/{m.group(4)}" if m else PIPER_VOICES_URL
+
+
+def add_program_voice(name: str, locale: str, command: str) -> str:
+    """Register any speech program as a voice by writing <name>.voice.json into the voices folder."""
+    name = re.sub(r"[^0-9A-Za-z_-]+", "-", name.strip()).strip("-")
+    if not name:
+        raise VoiceError(tr("Give the voice a name."))
+    if "{out}" not in command or "{text}" not in command:
+        raise VoiceError(tr("The command must contain {text} and {out}: where the words go and where the WAV "
+                            "file is written.", text="{text}", out="{out}"))
+    try:
+        shlex.split(command)
+    except ValueError as e:
+        raise VoiceError(tr("The command could not be read: {error}", error=e)) from e
+    VOICES_DIR.mkdir(parents=True, exist_ok=True)
+    (VOICES_DIR / f"{name}.voice.json").write_text(
+        json.dumps({"locale": locale, "command": command}, ensure_ascii=False, indent=1), encoding="utf-8")
+    return tr("Added the voice {name}.", name=name)
+
+
+def remove_voice(name: str) -> str:
+    """Remove a voice the user added: its model files or its .voice.json. Only when the user asks."""
+    model = _model(name)
+    if model is None:
+        raise VoiceError(tr("That is not a voice name: {name}", name=name))
+    targets = [VOICES_DIR / f"{name}.voice.json"] if model["engine"] == "command" else \
+        [Path(model["path"]), Path(model["path"] + ".json")]
+    for path in targets:
+        if path.parent == VOICES_DIR:
+            path.unlink(missing_ok=True)
+    return tr("Removed the voice {name}.", name=name)

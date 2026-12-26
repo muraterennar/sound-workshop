@@ -163,6 +163,32 @@ Her repliği, o replikte adı geçen ses okur. Üç tür ses yan yana çalışı
   `ad.voice.json` koy: `{"locale": "tr_TR", "command": "my-tts --text {text} --out {out}"}`.
   Komut `{out}` yoluna bir WAV dosyası yazmalıdır; `{rate}` de kullanılabilir.
 
+### Dış konuşma servisleri ve programları
+
+Sound Workshop dışında çalışan bir konuşma modeli — Chatterbox ya da Qwen3-TTS
+gibi yerel bir sunucu ya da kendi betiğin — bir sağlayıcı olur. Sesler
+penceresinde **Konuşma servisi ayarları**'nı seç ya da projenin yanında
+`tts_providers.json` oluştur (`tts_providers.example.json` dosyasını kopyala;
+`SOUND_WORKSHOP_TTS` başka bir yerdeki dosyayı gösterir). Biçim ve örnekler
+[İngilizce README](README.md#external-speech-services-and-programs)'dedir.
+
+- Sesleri Seslendirme sekmesinde ve `list_voices` içinde `servis:ses` adıyla görünür.
+- macOS sesleri varsayılan olarak kalır; bir replik başka bir ses adı vermedikçe
+  hiçbir şey değişmez.
+- `"fallback": true` ise servisi çalışmayan replik sistem sesiyle okunur ve bir
+  not bunu söyler; `false` ise hata verir.
+- **HTTP sözleşmesi:** her replik için `text`, `voice`, `language`, `rate`,
+  `emotion`, `intensity`, `reference_audio` alanlarını içeren bir JSON `POST`
+  gönderilir; servis `200` ile ya WAV dosyasını ya da `{"audio_base64": "..."}`
+  döndürür.
+- **Dışarıda üretilmiş ses:** başka bir araçtan çıkan WAV, kütüphane listesinin
+  üstündeki **WAV içe aktar** ya da `import_voice_take` aracıyla kütüphaneye
+  girer; çalınır ve diğerleriyle birlikte aktarılır, yeniden üretilmez.
+- **Lisans ve filigran:** bir modelin lisansı ürettiği sesi de bağlar. Bazı açık
+  modeller ve sesler ticari kullanımı yasaklar, bazıları (örneğin Chatterbox)
+  ürettiği her sese duyulmayan bir filigran gömer. Yayınlamadan önce modelin,
+  sesin ve referans klibin şartlarını kontrol et.
+
 ### Duygu
 
 Her repliğin bir `emotion` alanı (neutral, calm, happy, excited, sad, angry,

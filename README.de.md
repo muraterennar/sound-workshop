@@ -170,6 +170,33 @@ nebeneinander:
   Der Befehl muss eine WAV-Datei nach `{out}` schreiben; `{rate}` steht ebenfalls
   zur Verfügung.
 
+### Externe Sprachdienste und -programme
+
+Ein Sprachmodell, das außerhalb von Sound Workshop läuft — ein lokaler Server
+wie Chatterbox oder Qwen3-TTS oder dein eigenes Skript —, wird zu einem Anbieter.
+Wähle im Stimmen-Dialog **Einstellungen für Sprachdienste** oder lege neben dem
+Projekt eine `tts_providers.json` an (kopiere `tts_providers.example.json`;
+`SOUND_WORKSHOP_TTS` zeigt auf eine Datei an anderer Stelle). Format und
+Beispiele stehen im
+[englischen README](README.md#external-speech-services-and-programs).
+
+- Seine Stimmen erscheinen im Tab „Sprache“ und in `list_voices` als `dienst:stimme`.
+- Die macOS-Stimmen bleiben der Standard; nichts ändert sich, solange keine Zeile
+  eine andere Stimme nennt.
+- Mit `"fallback": true` liest die Systemstimme eine Zeile, deren Dienst nicht
+  läuft, und ein Hinweis sagt das; mit `false` ist es ein Fehler.
+- **HTTP-Vertrag:** Pro Zeile geht ein JSON-`POST` mit `text`, `voice`,
+  `language`, `rate`, `emotion`, `intensity` und `reference_audio`; der Dienst
+  antwortet mit `200` und entweder der WAV-Datei oder `{"audio_base64": "..."}`.
+- **Anderswo erstelltes Audio:** Eine WAV-Datei aus einem anderen Tool kommt über
+  **WAV importieren** über der Bibliotheksliste oder das Werkzeug
+  `import_voice_take` in die Bibliothek; sie lässt sich abspielen und mit dem Rest
+  exportieren, wird aber nicht neu gerendert.
+- **Lizenzen und Wasserzeichen:** Die Lizenz eines Modells gilt auch für seine
+  Ausgabe. Manche offenen Modelle und Stimmen verbieten kommerzielle Nutzung,
+  manche (etwa Chatterbox) betten ein unhörbares Wasserzeichen ein. Prüfe vor der
+  Veröffentlichung die Bedingungen von Modell, Stimme und Referenzclip.
+
 ### Emotion
 
 Jede Zeile hat eine `emotion` (neutral, calm, happy, excited, sad, angry,

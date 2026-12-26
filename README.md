@@ -161,6 +161,72 @@ Speech is read by the voice each line names. Three kinds work side by side:
   `voices/`: `{"locale": "tr_TR", "command": "my-tts --text {text} --out {out}"}`.
   The command must write a WAV file to `{out}`; `{rate}` is also available.
 
+### External speech services and programs
+
+A speech model that runs outside Sound Workshop — a local server such as
+Chatterbox or Qwen3-TTS, or your own script — becomes a provider. Choose
+**Speech service settings** in the Voices dialog, or create `tts_providers.json`
+next to the project (copy `tts_providers.example.json`; `SOUND_WORKSHOP_TTS`
+points at a file elsewhere):
+
+```json
+{
+  "providers": [
+    {
+      "name": "my-service",
+      "type": "http",
+      "url": "http://127.0.0.1:8004/tts",
+      "voices": [{"name": "narrator", "locale": "en_US"}],
+      "performs_emotion": true,
+      "fallback": true,
+      "timeout": 120
+    },
+    {
+      "name": "my-script",
+      "type": "command",
+      "command": "/path/to/env/bin/python /path/to/tts_wrapper.py --text {text} --out {out} --voice {voice}",
+      "voices": [{"name": "default", "locale": "en_US"}]
+    }
+  ]
+}
+```
+
+Its voices appear as `my-service:narrator` in the Voice tab and in `list_voices`.
+The macOS voices stay the default: nothing changes until a line names another
+voice. With `"fallback": true` a line whose service is not running is read by
+the system voice and a note says so; with `false` it is an error. To try a single
+service without a file, set `SOUND_WORKSHOP_TTS_URL` (and `SOUND_WORKSHOP_TTS_LOCALE`).
+
+**The HTTP contract.** For every line Sound Workshop sends one request:
+
+```bash
+curl -X POST http://127.0.0.1:8004/tts \
+  -H "Content-Type: application/json" -H "Accept: audio/wav" \
+  -d '{"text": "We are closing.", "voice": "narrator", "language": "en_US", "rate": 175,
+       "emotion": "angry", "intensity": 0.8, "reference_audio": null, "format": "wav"}' \
+  --output line.wav
+```
+
+The service answers `200` with either the WAV file as the body, or JSON
+`{"audio_base64": "..."}`. Any sample rate is fine; mono is used. An error
+status with a short message in the body is shown to the user. `reference_audio`
+is the path of a clip on this machine when there is one (a line's `ref_audio`, or
+`voices/<provider>-<voice>/<emotion>.wav`). Set `"performs_emotion": true` if the
+service acts the emotion itself, so nothing is added on top. A command provider
+receives the same values as `{text}`, `{out}`, `{voice}`, `{rate}`, `{emotion}`,
+`{intensity}` and `{reference}`; `docs/examples/tts_wrapper.py` is a template for
+wrapping a Python model.
+
+**Audio made elsewhere.** A finished WAV from any other tool joins the library
+with **Import WAV** above the library list, or the `import_voice_take` tool. It
+can be played and exported with the rest; it is not re-rendered.
+
+**Licences and watermarks.** A model's licence governs what it produces. Some
+open models and voices forbid commercial use, some services keep rights to
+output, and some (Chatterbox, for one) embed an inaudible watermark in everything
+they generate. Check the terms of the model, the voice and any reference clip
+before you ship, and only clone a voice you own or have permission to use.
+
 ### Emotion
 
 Each line has an `emotion` (neutral, calm, happy, excited, sad, angry, scared,
@@ -194,7 +260,8 @@ man, a woman or a child without sounding like slowed tape.
 | `make_sound_from_code` | Renders a sound from Python when a recipe is not enough |
 | `update_sound` | Re-renders an existing sound in place |
 | `list_sounds`, `get_sound` | Searches the library, fetches a recipe |
-| `list_voices` | Lists the installed speech voices |
+| `list_voices` | Lists every speech voice and who provides it |
+| `import_voice_take` | Brings a WAV made elsewhere into the library |
 | `play_sound`, `stop_playback` | Plays on the speakers, stops |
 | `export_sounds` | Copies into a game folder and writes the manifest |
 | `delete_sound` | Removes a sound from the library |
@@ -250,7 +317,8 @@ human scream; for those you still want recorded or AI-generated audio.
 | Path | Contents |
 |---|---|
 | `sound_workshop/engine.py` | Recipe → audio (effects and music) |
-| `sound_workshop/voice.py` | Speech: macOS voices, voice models, pitch and effects |
+| `sound_workshop/voice.py` | Speech: scenes, pitch, emotion and effects |
+| `sound_workshop/tts.py` | Speech providers: system, Piper, command and HTTP |
 | `sound_workshop/reference.py` | The recipe formats and working method served to assistants |
 | `sound_workshop/mcp_server.py` | The MCP server |
 | `sound_workshop/inbox.py`, `runner.py` | Requests sent from the window |

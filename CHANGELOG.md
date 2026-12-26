@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 0.7.0 — 2026-12-26
+
+Speech from outside: any text-to-speech service or program, and any finished WAV.
+
+- **Speech providers.** A `TTSProvider` layer sits behind every spoken line. The
+  macOS voices remain the default provider; Piper voice models, speech programs
+  and — new — speech services reached over HTTP plug in beside them. Describe a
+  service or a script in `tts_providers.json` (or `SOUND_WORKSHOP_TTS_URL` for a
+  quick try) and its voices appear everywhere as `provider:voice`.
+- **Graceful fallback.** When a provider is not running, the line is read by the
+  system voice and a note says so, unless the provider is set to fail instead.
+- **Choose the voice.** The Voice tab has a "Read by" selector listing every voice
+  with its kind; the Voices dialog can add a speech program, remove a voice and
+  open the provider settings.
+- **Import WAV.** Audio made elsewhere joins the library from the window or with
+  the `import_voice_take` tool, then plays and exports like everything else.
+- Lines accept optional `provider` and `ref_audio` fields; older scenes are
+  unchanged.
+
 ## 0.6.1 — 2026-12-26
 
 - **Quitting no longer crashes.** Closing the window while a job was still

@@ -1,6 +1,6 @@
 [project]
 name = "sound-workshop"
-version = "0.6.1"
+version = "0.7.0"
 description = "Game-audio workshop driven through MCP: an AI assistant designs sounds as recipes, a local synth engine renders them."
 readme = "README.md"
 license = "MIT"

@@ -165,6 +165,11 @@ lines:[{speaker, voice, text, rate, pitch, effect, pause_after}]
   "enhanced"; "standard" ones are robotic. If a language only has standard
   voices, say once that the user can add natural ones for free from the Voice
   tab of the Sound Workshop window ("Add or manage voices").
+- If the request's options name a preferred_voice, the main speaker uses it.
+- provider: optional. Who reads the line; only needed to force one. Every voice
+  from list_voices already belongs to a provider ("system" is the Mac itself).
+- ref_audio: optional path of a short clip for providers that copy a tone or a
+  voice from a recording. Leave it out unless the user gave you one.
 - emotion: neutral | calm | happy | excited | sad | angry | scared | tired | whisper.
   How the line is delivered: it changes pace, pitch, level, the pause after the
   line and the colour of the voice (breath for a whisper, a tremble for fear, a
@@ -247,6 +252,10 @@ For a sound pass over a whole game: read the code for moments that should make a
 sound, show the user a table (id, trigger file:line, description, kind, takes) and
 let them edit it, then render every row with one coherent palette, export, and
 wire the triggers through a small play_sfx(id) helper that reads manifest.json.
+
+A WAV made outside Sound Workshop (another speech tool, a recording) joins the
+library with import_voice_take(wav_path, name, group, gain, lines); it can then
+be played in the window and exported like the rest, but not re-rendered.
 
 The results are synthesized, not recorded: good for retro, arcade and stylised
 games. Say so once if the user asks for something that needs a real recording.

@@ -26,12 +26,13 @@ from PySide6.QtWidgets import (
     QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from . import __version__, engine, freecode, i18n, inbox, mcp_setup, presets, procs, runner, theme, voice
+from . import __version__, engine, freecode, i18n, inbox, mcp_setup, presets, procs, runner, theme, tts, voice
 from .i18n import N_, tr
 from .library import Library
 
 SETTINGS = ("sound-workshop", "sound-workshop")
-TYPE_LABEL = {"sfx": N_("Effect"), "music": N_("Music"), "voice": N_("Voice"), "code": N_("Code")}
+TYPE_LABEL = {"sfx": N_("Effect"), "music": N_("Music"), "voice": N_("Voice"), "code": N_("Code"),
+              "import": N_("Imported")}
 KIND_LABEL = {"one-shot": N_("one-shot"), "set": N_("set"), "loop": N_("loop")}
 LAYER_COLS = [("wave", N_("Wave")), ("start", N_("Start")), ("duration", N_("Length")),
               ("freq", N_("Frequency")), ("freq_end", N_("End freq.")), ("volume", N_("Level")),
@@ -245,6 +246,9 @@ class MainWindow(QMainWindow):
         form = QFormLayout()
         self.voc_lang = _combo(VOICE_LANGUAGES, i18n.language())
         self.voc_effect = _combo({"": N_("Any"), **{e: e for e in voice.EFFECTS}})
+        self.voc_voice = QComboBox()
+        self.voc_voice.setToolTip(tr("Which voice reads. With several speakers, this one is the first speaker and "
+                                     "the others follow from the list."))
         self.voc_emotion = _combo({"": N_("Any"), **EMOTION_LABEL})
         self.voc_emotion.setToolTip(tr("How the lines are delivered. To give one line its own emotion, write it "
                                        "after the speaker: Cashier (angry): We are closing."))
@@ -266,6 +270,7 @@ class MainWindow(QMainWindow):
         vbox.addWidget(self.voc_more, 0, Qt.AlignLeft)
         self.voc_lang.currentIndexChanged.connect(self._show_voices)
         form.addRow(tr("Language"), self.voc_lang)
+        form.addRow(tr("Read by"), self.voc_voice)
         form.addRow(tr("Emotion"), self.voc_emotion)
         form.addRow(tr("Effect"), self.voc_effect)
         tabs.addTab(self._tab(
@@ -433,7 +438,7 @@ class MainWindow(QMainWindow):
         voices = [v["name"] for v in self._voices_for_language()]
         self._send_request(self.voc_text.toPlainText(), "voice scene", options=self._chosen(
             language=VOICE_LANGUAGES[self.voc_lang.currentData()], effect=self.voc_effect.currentData(),
-            emotion=self.voc_emotion.currentData(),
+            emotion=self.voc_emotion.currentData(), preferred_voice=self.voc_voice.currentData(),
             installed_voices=", ".join(voices[:12])))
 
     def _ask_game(self):
@@ -609,6 +614,17 @@ class MainWindow(QMainWindow):
     def _show_voices(self):
         voices = [v for v in self._voices_for_language() if v["name"] not in voice.NOVELTY]
         names = [v["name"] for v in voices]
+        kinds = {"neural": tr("voice model"), "enhanced": tr("enhanced"), "standard": tr("basic")}
+        keep = self.voc_voice.currentData()
+        self.voc_voice.blockSignals(True)
+        self.voc_voice.clear()
+        self.voc_voice.addItem(tr("Automatic"), "")
+        for v in voices:
+            self.voc_voice.addItem(f"{v['name']}  ({kinds.get(v['quality'], v['quality'])})", v["name"])
+        index = self.voc_voice.findData(keep)
+        self.voc_voice.setCurrentIndex(index if index >= 0 else (1 if voices and voices[0]["quality"] != "standard"
+                                                                 else 0))
+        self.voc_voice.blockSignals(False)
         shown = ", ".join(names[:8]) + (" …" if len(names) > 8 else "")
         if not names:
             text = tr("No voice is installed for this language (System Settings > Accessibility > Spoken Content).")
@@ -620,6 +636,7 @@ class MainWindow(QMainWindow):
         self.voc_voices.setText(text)
 
     def _reload_voices(self):
+        voice.forget_voices()
         try:
             self.voices = voice.list_voices()
         except voice.VoiceError:
@@ -640,8 +657,17 @@ class MainWindow(QMainWindow):
         licence = _label("", "muted", True)
         licence.setTextInteractionFlags(Qt.TextSelectableByMouse)
         installed = QListWidget()
-        installed.setMaximumHeight(110)
-        installed.setSelectionMode(QAbstractItemView.NoSelection)
+        installed.setMaximumHeight(96)
+        program_name = QLineEdit()
+        program_name.setPlaceholderText(tr("Name, e.g. my-narrator"))
+        program_command = QLineEdit()
+        program_command.setPlaceholderText("my-tts --text {text} --out {out}")
+        program_command.setToolTip(tr("How to run your speech program. {text} becomes the words and {out} the WAV "
+                                      "file it must write. Optional: {rate}, {emotion}, {intensity}, {reference}.",
+                                      text="{text}", out="{out}", rate="{rate}", emotion="{emotion}",
+                                      intensity="{intensity}", reference="{reference}"))
+        add_program = QPushButton(tr("Add"))
+        remove = QPushButton(tr("Remove selected"))
         folder = QPushButton(tr("Open the voices folder"))
         folder.setToolTip(tr("Put your own voice files here: a Piper voice is name.onnx plus name.onnx.json. "
                              "Any other speech program can be added with a name.voice.json file; see the README."))
@@ -664,10 +690,39 @@ class MainWindow(QMainWindow):
             download.setEnabled(bool(names))
             installed.clear()
             for m in voice.model_voices():
-                installed.addItem(f"{m['name']}   {m['locale']}")
+                row = QListWidgetItem(f"{m['name']}   {m['locale']}")
+                row.setData(Qt.UserRole, m["name"])
+                installed.addItem(row)
             if not installed.count():
                 installed.addItem(tr("No voice models yet."))
+            remove.setEnabled(bool(voice.model_voices()))
             show_licence()
+
+        def add_own():
+            try:
+                self._status(voice.add_program_voice(program_name.text(), f"{language.currentData()}_"
+                                                     f"{language.currentData().upper()}", program_command.text()))
+            except voice.VoiceError as e:
+                return self._status(str(e), True)
+            program_name.clear()
+            program_command.clear()
+            self._reload_voices()
+            refresh()
+
+        def remove_own():
+            row = installed.currentItem()
+            name = row.data(Qt.UserRole) if row else None
+            if not name:
+                return self._status(tr("Select the voice to remove in the list first."), True)
+            if QMessageBox.question(dialog, tr("Remove"), tr("Remove the voice {name} from this Mac?", name=name)) \
+                    != QMessageBox.Yes:
+                return
+            try:
+                self._status(voice.remove_voice(name))
+            except voice.VoiceError as e:
+                self._status(str(e), True)
+            self._reload_voices()
+            refresh()
 
         def show_licence():
             name = available.currentText()
@@ -697,6 +752,8 @@ class MainWindow(QMainWindow):
         folder.clicked.connect(lambda: (voice.VOICES_DIR.mkdir(parents=True, exist_ok=True),
                                         subprocess.Popen(["open", str(voice.VOICES_DIR)])))
         system.clicked.connect(self._open_voice_settings)
+        add_program.clicked.connect(add_own)
+        remove.clicked.connect(remove_own)
         close.clicked.connect(dialog.accept)
 
         form = QFormLayout()
@@ -720,11 +777,38 @@ class MainWindow(QMainWindow):
         lay.addLayout(form)
         lay.addWidget(licence)
         lay.addWidget(_label(tr("Your voice models"), "sub"))
+        lay.addWidget(_label(tr("These are ready. Choose which one reads under “Read by” in the Voice tab; your "
+                                "assistant can use them too."), "muted", True))
         lay.addWidget(installed)
+        lay.addWidget(remove, 0, Qt.AlignLeft)
+        lay.addWidget(_label(tr("Add another speech program"), "sub"))
+        lay.addWidget(_label(tr("Any text-to-speech program you have installed can be a voice, for the language "
+                                "chosen above. It must write a WAV file."), "muted", True))
+        prow = QHBoxLayout()
+        prow.addWidget(program_name, 1)
+        prow.addWidget(program_command, 3)
+        prow.addWidget(add_program)
+        lay.addLayout(prow)
+        service = QPushButton(tr("Speech service settings…"))
+        service.setObjectName("link")
+        service.setCursor(Qt.PointingHandCursor)
+        service.setToolTip(tr("For a speech service you run yourself and reach over HTTP. Opens "
+                              "tts_providers.json; the README explains the format."))
+        service.clicked.connect(self._open_provider_settings)
+        lay.addWidget(service, 0, Qt.AlignLeft)
         lay.addLayout(buttons)
         refresh()
         dialog.exec()
         self._reload_voices()
+
+    def _open_provider_settings(self):
+        if not tts.CONFIG.exists():  # start from the documented example
+            try:
+                tts.CONFIG.write_text(tts.EXAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
+            except OSError as e:
+                return self._status(str(e), True)
+        subprocess.Popen(["open", "-t", str(tts.CONFIG)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self._status(tr("Edit the file, save it, then reopen this window: {file}", file=tts.CONFIG.name))
 
     def _open_voice_settings(self):
         subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.universalaccess"],
@@ -762,7 +846,14 @@ class MainWindow(QMainWindow):
         panel = QWidget()
         lay = QVBoxLayout(panel)
         hrow = QHBoxLayout()
+        bring = QPushButton(tr("Import WAV…"))
+        bring.setObjectName("link")
+        bring.setCursor(Qt.PointingHandCursor)
+        bring.setToolTip(tr("Add sound files made elsewhere, such as speech from another tool, so they can be "
+                            "played here and exported with the rest."))
+        bring.clicked.connect(self._import_wav)
         hrow.addWidget(_label(tr("Library"), "section"))
+        hrow.addWidget(bring)
         hrow.addStretch(1)
         hrow.addWidget(self.lib_count)
         lay.addLayout(hrow)
@@ -774,6 +865,28 @@ class MainWindow(QMainWindow):
         row.addWidget(self.delete_btn)
         lay.addLayout(row)
         return panel
+
+    def _import_wav(self):
+        start = self.settings.value("import_dir", "") or str(Path.home())
+        paths, _ = QFileDialog.getOpenFileNames(self, tr("Sound files to import"), start, "WAV (*.wav)")
+        if not paths:
+            return
+        self.settings.setValue("import_dir", str(Path(paths[0]).parent))
+        added, problems = [], []
+        for path in paths:
+            try:
+                added.append(self.lib.import_audio(path)["id"])
+            except (RuntimeError, OSError) as e:
+                problems.append(str(e))
+        if added:
+            self.item = None
+            self._refresh_library(added[0], added if len(added) > 1 else None)
+        if problems:
+            self._status(problems[0], True)
+        elif added:
+            self._status(tr("Imported {n} sounds.", n=len(added)))
+            if self.auto_box.isChecked():
+                self._play()
 
     def _filter_library(self):
         words = self.search.text().lower().split()
@@ -997,12 +1110,21 @@ class MainWindow(QMainWindow):
         cl.addWidget(rerun, 0, Qt.AlignRight)
 
         self.pages = QStackedWidget()
-        for page in (synth, voc, code):
+        # ---- imported page: audio made elsewhere has nothing to edit
+        self.import_notes = QPlainTextEdit(readOnly=True)
+        imported = QWidget()
+        il = QVBoxLayout(imported)
+        il.setContentsMargins(0, 0, 0, 0)
+        il.addWidget(_label(tr("This sound was made outside Sound Workshop and imported as it is. It can be "
+                               "played and exported; to change it, import a new version."), "muted", True))
+        il.addWidget(self.import_notes, 1)
+
+        for page in (synth, voc, code, imported):
             self.pages.addWidget(page)
         self.refine_text = QLineEdit()
         self.refine_text.setPlaceholderText(tr("Describe a change: fuller, shorter tail, higher second note…"))
         self.refine_text.returnPressed.connect(self._refine)
-        refine = QPushButton(tr("Ask assistant to change it"))
+        refine = self.refine_btn = QPushButton(tr("Ask assistant to change it"))
         refine.setObjectName("primary")
         refine.clicked.connect(self._refine)
         rrow = QHBoxLayout()
@@ -1130,12 +1252,19 @@ class MainWindow(QMainWindow):
         self._fill_takes()
         self.loop_box.setChecked(str(recipe.get("kind", "")) == "loop")
         self.take_btn.setVisible(item["type"] == "sfx")
+        for w in (self.refine_text, self.refine_btn):  # an imported sound has no recipe to change
+            w.setVisible(item["type"] != "import")
         if item["type"] == "voice":
             self.pages.setCurrentIndex(1)
             self._fill_lines()
         elif item["type"] == "code":
             self.pages.setCurrentIndex(2)
             self.code_edit.setPlainText(str(recipe.get("code", "")))
+        elif item["type"] == "import":
+            self.pages.setCurrentIndex(3)
+            said = [f"{l.get('speaker', '')}: {l.get('text', '')}".strip(": ") for l in recipe.get("lines") or []
+                    if isinstance(l, dict)]
+            self.import_notes.setPlainText("\n".join(said))
         else:
             self.pages.setCurrentIndex(0)
             self._fill_sliders()
@@ -1412,7 +1541,10 @@ class MainWindow(QMainWindow):
                 self._fill_takes(len(audios) - 1 if added else self.take_box.currentIndex())
             take = max(0, min(self.take_box.currentIndex(), len(audios) - 1))
             self._show_wave(take)
-            if not self.busy:
+            notes = voice.take_warnings()
+            if notes:
+                self._status(notes[0], True)
+            elif not self.busy:
                 self._status(tr("Updated: {length}", length=i18n.seconds(len(audios[take]) / engine.SR)))
             if self.auto_box.isChecked():
                 self._play()
@@ -1487,7 +1619,9 @@ class MainWindow(QMainWindow):
             self._set_busy(False)
             self.item = None
             self._refresh_library(sound_id)
-            self._status(tr("Ready in {length}.", length=i18n.seconds(time.time() - started, 1)))
+            notes = voice.take_warnings()
+            self._status(notes[0] if notes else tr("Ready in {length}.", length=i18n.seconds(time.time() - started, 1)),
+                         bool(notes))
             if self.auto_box.isChecked():
                 self._play()
 
@@ -1519,6 +1653,9 @@ class MainWindow(QMainWindow):
         names = [v["name"] for v in self._voices_for_language()]
         if not names:
             return self._status(tr("No voice is installed for this language."), True)
+        chosen = self.voc_voice.currentData()
+        if chosen in names:  # the chosen voice speaks first; other speakers take the rest in order
+            names = [chosen] + [n for n in names if n != chosen]
         text = self.voc_text.toPlainText()
         typed = {tr(label): key for key, label in EMOTION_LABEL.items()}  # "(kızgın)" works as well as "(angry)"
         story = presets.scene(text, names[:4], self.voc_effect.currentData() or "none",

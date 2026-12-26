@@ -56,7 +56,7 @@ class Library:
         # file stem and only audio that really lives in this sound's folder is kept.
         folder = path.parent.resolve()
         item["name"] = slug(item.get("name") or item_id)
-        item["type"] = item.get("type") if item.get("type") in ("sfx", "music", "voice", "code") else "sfx"
+        item["type"] = item.get("type") if item.get("type") in ("sfx", "music", "voice", "code", "import") else "sfx"
         # Only the file names are taken from the record; the folder is this sound's own.
         # That keeps a tampered item from pointing elsewhere, and it keeps a library
         # working after the project (and so every stored absolute path) has moved.
@@ -104,6 +104,36 @@ class Library:
         item["description"] = str(recipe.get("description") or recipe.get("title")
                                   or item.get("description", ""))
         return self._write(item, audios)
+
+    def import_audio(self, path: str | Path, name: str = "", *, group: str = "", gain: float = 0.9,
+                     lines: list | None = None, request: str = "", into: str = "") -> dict:
+        """Bring a WAV made outside the app into the library, so it can be played and exported.
+
+        `into` adds it as another take of an earlier import instead of a new sound.
+        """
+        source = Path(path).expanduser()
+        if not source.is_absolute() or not source.is_file() or source.suffix.lower() != ".wav":
+            raise RuntimeError(tr("Choose an existing .wav file by its full path: {file}", file=str(path)))
+        if source.stat().st_size > 200 * 1024 * 1024:
+            raise RuntimeError(tr("{file} is too large to import (over 200 MB).", file=source.name))
+        audio = load_audio(source)
+        if len(audio) == 0 or len(audio) > engine.SR * 600:
+            raise RuntimeError(tr("{file} must hold between a moment and ten minutes of sound.", file=source.name))
+        peak = float(np.max(np.abs(audio)))
+        if peak < 1e-6:
+            raise RuntimeError(tr("{file} is silent.", file=source.name))
+        gain = max(0.05, min(1.0, float(gain)))
+        audio = audio / peak * 0.95 * gain
+        if into:
+            item = self.get(into)
+            if item is None or item["type"] != "import":
+                raise RuntimeError(tr("Only an imported sound can receive another imported take."))
+            takes = [engine.read_wav(f) for f in item["files"]] + [audio]
+            return self._write(item, takes)
+        recipe = {"name": name or source.stem, "description": tr("Imported from {file}", file=source.name),
+                  "kind": "one-shot", "gain": round(gain, 2), "source": source.name,
+                  "lines": [l for l in (lines or []) if isinstance(l, dict)]}
+        return self.add("import", recipe, [audio], request=request, group=group)
 
     def delete(self, item_id: str) -> None:
         if self.get(item_id) is None:  # also rejects anything that is not a plain id
@@ -199,6 +229,32 @@ def _read_manifest(path: Path) -> dict:
         raise RuntimeError(tr("Not exported: the manifest.json in that folder was not made by Sound Workshop. "
                               "Choose another folder."))
     return data
+
+
+def load_audio(path: str | Path) -> np.ndarray:
+    """Read an audio file made elsewhere as mono at our sample rate.
+
+    16-bit WAV is read directly; anything else (24-bit or float WAV, another
+    sample format) is converted with ffmpeg when it is installed.
+    """
+    path = Path(path)
+    try:
+        return engine.read_wav(path)
+    except (engine.RecipeError, EOFError, OSError, ValueError, __import__("wave").Error) as first:
+        ffmpeg = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
+        with __import__("tempfile").TemporaryDirectory() as tmp:
+            plain = Path(tmp) / "plain.wav"
+            try:
+                done = subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-i", str(path), "-ac", "1", "-ar",
+                                       str(engine.SR), "-c:a", "pcm_s16le", str(plain)], capture_output=True,
+                                      text=True, timeout=120)
+            except (OSError, subprocess.TimeoutExpired):
+                raise RuntimeError(tr("{file} is not a WAV file this app can read: {error}", file=path.name,
+                                      error=first)) from first
+            if done.returncode != 0 or not plain.is_file():
+                raise RuntimeError(tr("{file} is not a WAV file this app can read: {error}", file=path.name,
+                                      error=done.stderr.strip()[-200:] or first)) from first
+            return engine.read_wav(plain)
 
 
 def _convert(src: str, target: Path) -> None:

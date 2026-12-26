@@ -56,6 +56,13 @@ async def main() -> int:
                                           "lines": [{"speaker": "A", "voice": voice_name, "text": "Test."}]})
             await call("make_sound_from_code", {"name": "smoke code", "description": "t", "code": CODE})
             await call("export_sounds", {"sound_ids": [sound["id"]], "destination": f"{tmp}/out"})
+            taken_in = json.loads(await call("import_voice_take", {
+                "wav_path": json.loads(await call("get_sound", {"sound_id": sound["id"]}))["paths"][0],
+                "name": "smoke import", "group": "smoke",
+                "lines": [{"speaker": "A", "text": "Test."}]}))
+            if taken_in.get("type") != "import":
+                failures.append("import_voice_take did not make an imported sound")
+            await call("import_voice_take", {"wav_path": "relative.wav"}, True)
             await call("make_sound", {"recipe": {"layers": [{"wave": "kazoo", "duration": 1}]}}, True)
             await call("make_voice", {"title": "x", "lines": [{"speaker": "A", "voice": "Nobody", "text": "x"}]}, True)
             await call("get_sound", {"sound_id": "nope"}, True)

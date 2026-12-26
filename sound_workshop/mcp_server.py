@@ -17,7 +17,7 @@ import functools
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import __version__, engine, freecode, reference, voice
+from . import __version__, engine, freecode, reference, tts, voice
 from .inbox import Inbox, prompt_for
 from .library import Library
 
@@ -166,21 +166,54 @@ def make_sound(recipe: dict[str, Any], takes: int = 1, group: str = "", request:
 
 @tool
 def make_voice(title: str, lines: list[dict[str, Any]], group: str = "", request: str = "") -> dict:
-    """Read dialogue or narration aloud with the Mac's voices and save one WAV.
+    """Read dialogue or narration aloud and save one WAV.
 
-    lines: [{speaker, voice, text, rate, pitch, effect, pause_after}] - see
-    recipe_reference("voice"). `voice` must be a name from list_voices whose
-    locale matches the language of `text`."""
+    lines: [{speaker, voice, text, rate, pitch, emotion, intensity, effect,
+    pause_after, provider, ref_audio}] - see recipe_reference("voice"). `voice`
+    must be a name from list_voices whose locale matches the language of `text`.
+    If an external speech provider is not running, the line is read by the system
+    voice when that provider allows it, and `warnings` in the result says so."""
+    _check_lines(lines)
+    story = {"title": title, "lines": lines}
+    voice.take_warnings()
+    audios = _render("voice", story, 1)
+    out = _summary(_lib().add("voice", story, audios, request=request, group=group), audios)
+    return _with_speech_warnings(out)
+
+
+def _check_lines(lines) -> None:
     if not isinstance(lines, list) or not all(isinstance(l, dict) for l in lines):
         raise ValueError("lines must be a list of objects like {speaker, voice, text}")
     installed = {v["name"] for v in voice.list_voices()}
-    # an empty voice means the system default; anything named must exist
-    unknown = sorted({str(l["voice"]) for l in lines if l.get("voice") and l["voice"] not in installed})
-    if unknown:
-        raise ValueError(f"Voices not installed: {', '.join(unknown)}. Call list_voices.")
-    story = {"title": title, "lines": lines}
-    audios = _render("voice", story, 1)
-    return _summary(_lib().add("voice", story, audios, request=request, group=group), audios)
+    for line in lines:
+        name, provider = line.get("voice"), str(line.get("provider") or "")
+        if provider:
+            tts.find(str(name or ""), provider)  # raises with the reason if that provider cannot read it
+        elif name and name not in installed:  # an empty voice means the system default
+            raise ValueError(f"Voice not installed: {name}. Call list_voices.")
+
+
+def _with_speech_warnings(out: dict) -> dict:
+    notes = voice.take_warnings()
+    if notes:
+        out.setdefault("analysis", {}).setdefault("warnings", []).extend(notes)
+        out["warnings"] = notes
+    return out
+
+
+@tool
+def import_voice_take(wav_path: str, name: str = "", group: str = "", gain: float = 0.9,
+                      lines: list[dict[str, Any]] | None = None, sound_id: str = "", request: str = "") -> dict:
+    """Bring a WAV file that was made outside Sound Workshop (another TTS tool, a
+    recording, a sample) into the library, so the user can hear it in the window
+    and export it as wav, ogg or mp3 like any other sound.
+
+    wav_path: absolute path to an existing .wav file. name: what to call it.
+    gain: final peak level 0..1. lines: optional [{speaker, text, ...}] describing
+    what is said, kept as notes. sound_id: add this file as another take of an
+    earlier import instead of making a new sound. Nothing is re-synthesized."""
+    item = _lib().import_audio(wav_path, name, group=group, gain=gain, lines=lines, request=request, into=sound_id)
+    return _summary(item, [engine.read_wav(item["files"][-1])])
 
 
 @tool
@@ -200,8 +233,14 @@ def update_sound(sound_id: str, recipe: dict[str, Any]) -> dict:
     number of takes). For voice pass {title, lines}; for code {name, description,
     kind, code}. Use this to iterate instead of piling up near-duplicates."""
     item = _find(sound_id)
+    if item["type"] == "import":
+        raise ValueError("An imported sound has no recipe to re-render. Import a new take with "
+                         "import_voice_take(sound_id=...), or make a new sound.")
+    if item["type"] == "voice":
+        _check_lines(recipe.get("lines") if isinstance(recipe, dict) else None)
+        voice.take_warnings()
     audios = _render(item["type"], recipe, len(item.get("files") or []) or 1)
-    return _summary(_lib().update(item, recipe, audios), audios)
+    return _with_speech_warnings(_summary(_lib().update(item, recipe, audios), audios))
 
 
 @tool
@@ -227,10 +266,11 @@ def get_sound(sound_id: str) -> dict:
 
 @tool
 def list_voices(language: str = "") -> list[dict]:
-    """Installed speech voices as [{name, locale, quality}], best first. language: a
-    locale prefix such as "tr" or "en"; empty returns every voice. Use `name`
-    exactly as given. "neural" voices (models the user added) sound the most natural,
-    then "enhanced"; "standard" ones are robotic."""
+    """Speech voices as [{name, locale, quality, engine, provider}], best first.
+    language: a locale prefix such as "tr" or "en"; empty returns every voice. Use
+    `name` exactly as given. "neural" voices (external providers and voice models
+    the user added) sound the most natural, then "enhanced"; "standard" ones are
+    robotic. `provider` is who reads it: "system" is the Mac itself."""
     return [v for v in voice.list_voices() if v["locale"].lower().startswith(language.lower())]
 
 

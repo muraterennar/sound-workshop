@@ -66,6 +66,17 @@ command takes `{emotion}` performs it itself, so nothing is added on top.
 Engines are run as separate programs with argument lists - never through a shell,
 never imported - and nothing is installed or downloaded unless the user asks.
 
+Who reads a line is decided in `tts.py`: every source of speech is a
+`TTSProvider` (`list_voices`, `synthesize_line`, `performs_emotion`), and
+`tts.find` maps a line's `voice` and optional `provider` to one. A new kind of
+engine is a new subclass registered in `tts.providers()`; `voice.py` does not
+need to know about it. Keep the system voices the default and last in the
+registry, give external providers `fallback` so a service that is down degrades
+to the system voice with a note in `voice.WARNINGS`, and test HTTP providers
+against the in-process server in `tests/test_tts.py`. The request body sent to
+an HTTP provider is a public contract documented in the README: add fields,
+never rename them.
+
 ## Making it sound better, and proving it without ears
 
 Quality work here is measured, because nobody in the loop can listen while
