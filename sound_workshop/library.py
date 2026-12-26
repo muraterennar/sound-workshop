@@ -57,9 +57,13 @@ class Library:
         folder = path.parent.resolve()
         item["name"] = slug(item.get("name") or item_id)
         item["type"] = item.get("type") if item.get("type") in ("sfx", "music", "voice", "code") else "sfx"
+        # Only the file names are taken from the record; the folder is this sound's own.
+        # That keeps a tampered item from pointing elsewhere, and it keeps a library
+        # working after the project (and so every stored absolute path) has moved.
         files = item.get("files") if isinstance(item.get("files"), list) else []
-        item["files"] = [f for f in files if isinstance(f, str) and f.endswith(".wav")
-                         and Path(f).resolve().parent == folder and not Path(f).is_symlink()]
+        names = [Path(f).name for f in files if isinstance(f, str) and f.endswith(".wav")]
+        item["files"] = [str(folder / n) for n in names
+                         if (folder / n).is_file() and not (folder / n).is_symlink()]
         if not isinstance(item.get("recipe"), dict):
             item["recipe"] = {}
         return item

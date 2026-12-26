@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.3.4 — 2026-12-26
+
+- **Sounds survive a move.** A library whose folder was renamed, moved or copied
+  from another machine could not play its sounds, because each sound stored the
+  absolute path of its audio. Sounds now find their audio in their own folder.
+
 ## 0.3.3 — 2026-12-26
 
 - **A real macOS app.** `scripts/build_macos_app.py` builds `Sound Workshop.app`

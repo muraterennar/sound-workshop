@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import numpy as np
 
@@ -149,3 +150,12 @@ def test_a_foreign_manifest_is_left_alone(tmp_path):
     with pytest.raises(RuntimeError):
         lib.export([item], out)
     assert (out / "manifest.json").read_text() == foreign and not (out / "coin.wav").exists()
+
+
+def test_a_library_still_plays_after_its_folder_moves(tmp_path):
+    lib = library.Library(tmp_path / "old")
+    item = _sound(lib)
+    (tmp_path / "old").rename(tmp_path / "new")          # the project was renamed or copied
+    moved = library.Library(tmp_path / "new").get(item["id"])
+    assert len(moved["files"]) == 1 and Path(moved["files"][0]).is_file()
+    assert str(tmp_path / "new") in moved["files"][0]
