@@ -145,6 +145,28 @@ how a request reaches yours:
 The list below shows what is waiting, in progress and done. To change a sound
 that is open, describe the change in the box under it.
 
+## Voices
+
+Speech is read by the voice each line names. Three kinds work side by side:
+
+- **macOS voices** are built in. The standard ones sound robotic; better ones are
+  free downloads in System Settings > Accessibility > Spoken Content > System
+  Voice > Manage Voices, and Sound Workshop lists them first.
+- **Voice models** read far more naturally. In the Voice tab choose **Add or
+  manage voices**: it installs the optional [Piper](https://github.com/OHF-Voice/piper1-gpl)
+  engine (free, GPL, about 135 MB, a second or so per line on an ordinary Mac)
+  and downloads voices for it into `voices/`. You can also drop your own Piper
+  voice there: `name.onnx` with `name.onnx.json` beside it.
+- **Any other speech program** can be a voice. Put a `name.voice.json` in
+  `voices/`: `{"locale": "tr_TR", "command": "my-tts --text {text} --out {out}"}`.
+  The command must write a WAV file to `{out}`; `{rate}` is also available.
+
+Every voice has its own licence. Some downloadable voices do not allow
+commercial use (the Turkish `tr_TR-dfki-medium` is CC BY-NC-SA, for example), so
+read a voice's card before shipping it in a game you sell; the dialog links to it.
+Changing a voice's pitch keeps its natural resonances, so one voice can play a
+man, a woman or a child without sounding like slowed tape.
+
 ## Tools
 
 | Tool | What it does |
@@ -194,7 +216,8 @@ human scream; for those you still want recorded or AI-generated audio.
 
 - macOS only.
 - Synthesized, mono, 44.1 kHz.
-- Speech uses the Mac's built-in voices: clear, not acted.
+- Speech is clear rather than acted: the built-in voices are robotic, voice models
+  are natural but not emotional.
 - The assistant cannot hear the result; the final judgement is your ear.
 
 ## Contributing
@@ -210,7 +233,7 @@ human scream; for those you still want recorded or AI-generated audio.
 | Path | Contents |
 |---|---|
 | `sound_workshop/engine.py` | Recipe → audio (effects and music) |
-| `sound_workshop/voice.py` | Speech |
+| `sound_workshop/voice.py` | Speech: macOS voices, voice models, pitch and effects |
 | `sound_workshop/reference.py` | The recipe formats and working method served to assistants |
 | `sound_workshop/mcp_server.py` | The MCP server |
 | `sound_workshop/inbox.py`, `runner.py` | Requests sent from the window |

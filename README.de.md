@@ -149,6 +149,34 @@ du unter den Tabs, wie eine Anfrage deinen Assistenten erreicht:
 Die Liste darunter zeigt, was wartet, läuft und fertig ist. Um einen geöffneten
 Sound zu ändern, beschreib die Änderung im Feld darunter.
 
+## Stimmen
+
+Jede Zeile wird von der Stimme gelesen, die sie nennt. Drei Arten funktionieren
+nebeneinander:
+
+- **macOS-Stimmen** sind eingebaut. Die Standardstimmen klingen robotisch;
+  bessere gibt es kostenlos unter Systemeinstellungen > Bedienungshilfen >
+  Gesprochene Inhalte > Systemstimme > Stimmen verwalten, und Sound Workshop
+  listet sie zuerst.
+- **Stimmmodelle** lesen deutlich natürlicher. Wähle im Tab „Sprache“ **Stimmen
+  hinzufügen oder verwalten**: Das installiert die optionale
+  [Piper](https://github.com/OHF-Voice/piper1-gpl)-Engine (kostenlos, GPL, etwa
+  135 MB, rund eine Sekunde pro Zeile auf einem gewöhnlichen Mac) und lädt
+  Stimmen dafür nach `voices/`. Eigene Piper-Stimmen kannst du dort ablegen:
+  `name.onnx` mit `name.onnx.json` daneben.
+- **Jedes andere Sprachprogramm** kann eine Stimme sein. Lege eine
+  `name.voice.json` in `voices/`:
+  `{"locale": "tr_TR", "command": "my-tts --text {text} --out {out}"}`.
+  Der Befehl muss eine WAV-Datei nach `{out}` schreiben; `{rate}` steht ebenfalls
+  zur Verfügung.
+
+Jede Stimme hat ihre eigene Lizenz. Manche ladbaren Stimmen erlauben keine
+kommerzielle Nutzung (die türkische `tr_TR-dfki-medium` steht zum Beispiel unter
+CC BY-NC-SA); lies die Karte einer Stimme, bevor du sie in einem Spiel
+verwendest, das du verkaufst — der Dialog verlinkt sie. Eine geänderte Tonhöhe
+behält die natürlichen Resonanzen der Stimme, sodass eine Stimme einen Mann,
+eine Frau oder ein Kind spielen kann, ohne nach verlangsamtem Band zu klingen.
+
 ## Werkzeuge
 
 | Werkzeug | Was es tut |
@@ -193,7 +221,8 @@ aufgenommenes oder KI-generiertes Audio.
 
 - Nur macOS.
 - Synthetisch, mono, 44,1 kHz.
-- Sprache nutzt die eingebauten Mac-Stimmen: verständlich, nicht gespielt.
+- Sprache ist verständlich, aber nicht gespielt: Die eingebauten Stimmen sind
+  robotisch, Stimmmodelle klingen natürlich, aber ohne Emotion.
 - Der Assistent kann das Ergebnis nicht hören; das letzte Urteil fällt dein Ohr.
 
 ## Mitwirken

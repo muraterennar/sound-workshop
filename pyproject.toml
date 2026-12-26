@@ -1,6 +1,6 @@
 [project]
 name = "sound-workshop"
-version = "0.4.0"
+version = "0.5.0"
 description = "Game-audio workshop driven through MCP: an AI assistant designs sounds as recipes, a local synth engine renders them."
 readme = "README.md"
 license = "MIT"
@@ -16,6 +16,8 @@ classifiers = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+# Optional neural speech. Piper is GPL-3.0 and is run as a separate program, never imported.
+voices = ["piper-tts>=1.9"]
 
 [project.scripts]
 sound-workshop = "sound_workshop.app:main"

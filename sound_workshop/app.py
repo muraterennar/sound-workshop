@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import json
 import random
+import subprocess
 import sys
 import time
 import traceback
@@ -19,7 +20,7 @@ from PySide6.QtCore import QEvent, QSettings, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtMultimedia import QSoundEffect
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout,
     QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
     QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox, QSplitter,
     QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
@@ -39,7 +40,7 @@ LAYER_COLS = [("wave", N_("Wave")), ("start", N_("Start")), ("duration", N_("Len
               ("material", N_("Material")), ("ring", N_("Ring")), ("hardness", N_("Hardness"))]
 LAYER_CHOICES = {"wave": list(engine.WAVES), "filter": ["none", "lowpass", "highpass", "bandpass"],
                  "material": ["", *engine.MATERIALS]}
-LINE_COLS = [("speaker", N_("Speaker")), ("voice", N_("Voice")), ("text", N_("Text")), ("rate", N_("Rate")),
+LINE_COLS = [("speaker", N_("Speaker")), ("voice", N_("Read by")), ("text", N_("Text")), ("rate", N_("Rate")),
              ("pitch", N_("Pitch")), ("effect", N_("Effect")), ("pause_after", N_("Pause (s)"))]
 MUSIC_STYLES = {"chiptune": N_("Chiptune (8-bit)"), "ambient": N_("Ambient pad"), "drone": N_("Drone"),
                 "lofi": N_("Lo-fi")}
@@ -244,6 +245,18 @@ class MainWindow(QMainWindow):
             tr("Describe the scene, or write the lines as Speaker: text.\n"
                "Cashier: We are closing.\nCustomer: I wanted one more thing."))
         self.voc_voices = _label("", "muted", True)
+        self.voc_more = QPushButton(tr("Add or manage voices…"))
+        self.voc_more.setObjectName("link")
+        self.voc_more.setCursor(Qt.PointingHandCursor)
+        self.voc_more.setToolTip(tr("Add more natural voices: free voice models that run on this Mac, or the "
+                                    "better voices macOS offers."))
+        self.voc_more.clicked.connect(self._voices_dialog)
+        voices_box = QWidget()
+        vbox = QVBoxLayout(voices_box)
+        vbox.setContentsMargins(0, 0, 0, 0)
+        vbox.setSpacing(2)
+        vbox.addWidget(self.voc_voices)
+        vbox.addWidget(self.voc_more, 0, Qt.AlignLeft)
         self.voc_lang.currentIndexChanged.connect(self._show_voices)
         form.addRow(tr("Language"), self.voc_lang)
         form.addRow(tr("Effect"), self.voc_effect)
@@ -253,7 +266,7 @@ class MainWindow(QMainWindow):
             self.voc_text, form, self._ask_voice,
             self._preset_button(tr("Read my lines as written, no AI"), self._make_voice,
                                 tr("Reads the lines exactly as typed. Each speaker gets their own voice or pitch.")),
-            self.voc_voices), tr("Voice"))
+            voices_box), tr("Voice"))
         self._show_voices()
 
         # ---- a whole game
@@ -585,10 +598,129 @@ class MainWindow(QMainWindow):
         return [v for v in self.voices if v["locale"].startswith(prefix)]
 
     def _show_voices(self):
-        names = [v["name"] for v in self._voices_for_language()]
+        voices = [v for v in self._voices_for_language() if v["name"] not in voice.NOVELTY]
+        names = [v["name"] for v in voices]
         shown = ", ".join(names[:8]) + (" …" if len(names) > 8 else "")
-        self.voc_voices.setText(tr("Installed voices: {names}", names=shown) if names else tr(
-            "No voice is installed for this language (System Settings > Accessibility > Spoken Content)."))
+        if not names:
+            text = tr("No voice is installed for this language (System Settings > Accessibility > Spoken Content).")
+        elif any(v["quality"] != "standard" for v in voices):
+            text = tr("Installed voices: {names}", names=shown)
+        else:  # the basic voices are the robotic ones; better ones are free
+            text = tr("Installed voices: {names}. These are the basic ones; more natural voices can be added "
+                      "for free.", names=shown)
+        self.voc_voices.setText(text)
+
+    def _reload_voices(self):
+        try:
+            self.voices = voice.list_voices()
+        except voice.VoiceError:
+            pass
+        self._show_voices()
+
+    def _voices_dialog(self):
+        """Add speech voices: the optional Piper engine and its models, your own files, or macOS voices."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr("Voices"))
+        dialog.setMinimumWidth(520)
+        engine_state = _label("", wrap=True)
+        install = QPushButton(tr("Install the speech engine"))
+        language = _combo(VOICE_LANGUAGES, self.voc_lang.currentData())
+        available = QComboBox()
+        download = QPushButton(tr("Download"))
+        download.setObjectName("primary")
+        licence = _label("", "muted", True)
+        licence.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        installed = QListWidget()
+        installed.setMaximumHeight(110)
+        installed.setSelectionMode(QAbstractItemView.NoSelection)
+        folder = QPushButton(tr("Open the voices folder"))
+        folder.setToolTip(tr("Put your own voice files here: a Piper voice is name.onnx plus name.onnx.json. "
+                             "Any other speech program can be added with a name.voice.json file; see the README."))
+        system = QPushButton(tr("macOS voices…"))
+        system.setToolTip(tr("Opens System Settings. Go to Accessibility > Spoken Content > System Voice > "
+                             "Manage Voices, download a voice, then restart Sound Workshop."))
+        close = QPushButton(tr("Close"))
+
+        def refresh():
+            ready = voice.piper_installed()
+            engine_state.setText(
+                tr("The Piper speech engine is installed.") if ready else
+                tr("Voice models need the Piper speech engine: free, open source (GPL), about 135 MB, and it runs "
+                   "on this Mac without slowing it down. It is not installed yet."))
+            install.setVisible(not ready)
+            available.clear()
+            have = {m["name"] for m in voice.model_voices()}
+            names = [n for n in voice.downloadable_voices(language.currentData()) if n not in have] if ready else []
+            available.addItems(names)
+            download.setEnabled(bool(names))
+            installed.clear()
+            for m in voice.model_voices():
+                installed.addItem(f"{m['name']}   {m['locale']}")
+            if not installed.count():
+                installed.addItem(tr("No voice models yet."))
+            show_licence()
+
+        def show_licence():
+            name = available.currentText()
+            if name:
+                licence.setText(tr("Each voice has its own licence and some do not allow commercial use. Before "
+                                   "using one in a game you sell, read its card: {url}",
+                                   url=voice.voice_card_url(name)))
+            elif voice.piper_installed():
+                licence.setText(tr("Every downloadable voice for this language is already added."))
+            else:
+                licence.setText("")
+
+        def run(job, message):
+            for b in (install, download):
+                b.setEnabled(False)
+            self._status(message)
+            w = Worker(job, self)
+            w.done.connect(lambda text: (self._status(text), self._reload_voices(), refresh()))
+            w.failed.connect(lambda text: (self._status(text, True), refresh()))
+            self._start(w)
+
+        install.clicked.connect(lambda: run(voice.install_piper, tr("Installing the speech engine…")))
+        download.clicked.connect(lambda: run(lambda n=available.currentText(): voice.download_voice(n),
+                                             tr("Downloading the voice…")))
+        language.currentIndexChanged.connect(refresh)
+        available.currentIndexChanged.connect(show_licence)
+        folder.clicked.connect(lambda: (voice.VOICES_DIR.mkdir(parents=True, exist_ok=True),
+                                        subprocess.Popen(["open", str(voice.VOICES_DIR)])))
+        system.clicked.connect(self._open_voice_settings)
+        close.clicked.connect(dialog.accept)
+
+        form = QFormLayout()
+        form.addRow(tr("Language"), language)
+        row = QHBoxLayout()
+        row.addWidget(available, 1)
+        row.addWidget(download)
+        form.addRow(tr("Voice model"), row)
+        buttons = QHBoxLayout()
+        buttons.addWidget(folder)
+        buttons.addWidget(system)
+        buttons.addStretch(1)
+        buttons.addWidget(close)
+        lay = QVBoxLayout(dialog)
+        lay.addWidget(_label(tr("The built-in macOS voices sound robotic. A voice model reads far more naturally, "
+                                "runs on this Mac and costs nothing."), wrap=True))
+        lay.addWidget(_label(tr("Speech engine"), "sub"))
+        lay.addWidget(engine_state)
+        lay.addWidget(install, 0, Qt.AlignLeft)
+        lay.addWidget(_label(tr("Download a voice"), "sub"))
+        lay.addLayout(form)
+        lay.addWidget(licence)
+        lay.addWidget(_label(tr("Your voice models"), "sub"))
+        lay.addWidget(installed)
+        lay.addLayout(buttons)
+        refresh()
+        dialog.exec()
+        self._reload_voices()
+
+    def _open_voice_settings(self):
+        subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.universalaccess"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self._status(tr("In System Settings: Accessibility > Spoken Content > System Voice > Manage Voices."))
 
     # ============================================================ library panel
     def _build_library_panel(self) -> QWidget:

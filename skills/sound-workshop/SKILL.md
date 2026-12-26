@@ -86,9 +86,10 @@ Say once, at the start, that you are listening and how to stop you.
 
 ## Speech
 
-`make_voice` reads lines with macOS voices: intelligible, not acted. Call
-`list_voices` first; the voice's locale must match the text's language or the
-words come out mangled. When a language has a single voice, tell characters
+`make_voice` reads lines with the voices on the user's Mac. Call `list_voices`
+first and prefer `quality` "neural" (voice models the user added), then
+"enhanced"; "standard" macOS voices are robotic. The voice's locale must match
+the text's language or the words come out mangled. When a language has a single voice, tell characters
 apart with `pitch` and `effect`. Never put stage directions in `text` — they are
 read aloud.
 

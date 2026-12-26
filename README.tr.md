@@ -147,6 +147,28 @@ altından isteğin asistanına nasıl ulaşacağını seçersin:
 Alttaki liste bekleyen, süren ve biten istekleri gösterir. Açık olan bir sesi
 değiştirmek için değişikliği sesin altındaki kutuya yaz.
 
+## Sesler
+
+Her repliği, o replikte adı geçen ses okur. Üç tür ses yan yana çalışır:
+
+- **macOS sesleri** yerleşiktir. Standart olanlar robotik duyulur; daha iyileri
+  Sistem Ayarları > Erişilebilirlik > Sesli İçerik > Sistem Sesi > Sesleri Yönet
+  altından ücretsiz indirilir ve Sound Workshop onları listenin başına alır.
+- **Ses modelleri** çok daha doğal okur. Seslendirme sekmesinde **Ses ekle ya da
+  yönet**'i seç: isteğe bağlı [Piper](https://github.com/OHF-Voice/piper1-gpl)
+  motorunu kurar (ücretsiz, GPL, yaklaşık 135 MB, sıradan bir Mac'te replik
+  başına bir saniye kadar) ve onun seslerini `voices/` klasörüne indirir. Kendi
+  Piper sesini de oraya koyabilirsin: `ad.onnx` ve yanında `ad.onnx.json`.
+- **Başka herhangi bir konuşma programı** da ses olabilir. `voices/` içine bir
+  `ad.voice.json` koy: `{"locale": "tr_TR", "command": "my-tts --text {text} --out {out}"}`.
+  Komut `{out}` yoluna bir WAV dosyası yazmalıdır; `{rate}` de kullanılabilir.
+
+Her sesin kendi lisansı vardır. İndirilebilir seslerin bazıları ticari kullanıma
+izin vermez (örneğin Türkçe `tr_TR-dfki-medium` CC BY-NC-SA lisanslıdır); satacağın
+bir oyunda kullanmadan önce sesin kartını oku, pencere bağlantısını gösterir.
+Bir sesin perdesini değiştirmek doğal rezonanslarını korur; böylece tek bir ses,
+yavaşlatılmış bant gibi duyulmadan erkek, kadın ya da çocuk olabilir.
+
 ## Araçlar
 
 | Araç | Ne yapar |
@@ -189,7 +211,8 @@ ses gerekir.
 
 - Yalnızca macOS.
 - Sesler sentezdir, tek kanallıdır (mono), 44,1 kHz.
-- Seslendirme Mac'in yerleşik sesleridir: anlaşılır ama oyunculuk yoktur.
+- Seslendirme anlaşılırdır ama oyunculuk yoktur: yerleşik sesler robotiktir, ses
+  modelleri doğaldır ama duygu katmaz.
 - Asistan sonucu dinleyemez; son karar senin kulağındır.
 
 ## Katkı

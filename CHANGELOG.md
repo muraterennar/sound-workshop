@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.5.0 — 2026-12-26
+
+Speech that does not sound robotic.
+
+- **Voice models.** Lines can be read by voice models you add, instead of the
+  built-in macOS voices. "Add or manage voices" in the Voice tab installs the
+  optional Piper engine and downloads voices for it; you can also drop your own
+  Piper voice into `voices/`, or describe any other speech program with a
+  `.voice.json` file. Nothing is installed or downloaded unless you ask.
+- **Pitch changes keep the voice natural.** Lowering or raising a voice used to
+  move its resonances along with the pitch, which sounded like slowed or sped-up
+  tape. The resonances now stay close to where they belong, so one voice can play
+  a convincing man, woman or child. A new optional `formant` field controls how
+  big the speaker sounds.
+- **Better voices are found and preferred.** Voice models come first, then the
+  enhanced voices you download in macOS; voices that exist in several languages
+  are selected for the right language; the joke voices are offered last.
+
 ## 0.4.0 — 2026-12-26
 
 - **Every tab can ask the assistant.** Effect, Music and Voice each have a

@@ -150,11 +150,21 @@ VOICE = """\
 
 Speech is read by the Mac's built-in voices. Call make_voice with a title and
 lines:[{speaker, voice, text, rate, pitch, effect, pause_after}]
-- voice: must be a name returned by list_voices, and its
+- voice: must be a `name` returned by list_voices, exactly as given there (some
+  look like "Eddy (en_US)"), and its
   locale must match the language of `text`, otherwise the words are mangled.
 - rate: words per minute, 175 normal, 140 slow/menacing, 210 hurried.
-- pitch: semitones -12..12 applied after reading. Use it to tell characters apart
-  when only one voice exists for the language (-4 older/male, +3 younger, -8 huge).
+- pitch: semitones -12..12. The voice keeps its natural resonances, so a lowered
+  voice sounds like a different person rather than slowed tape. Use it to tell
+  characters apart when a language has one voice: from a female voice, -5 to -7
+  reads as a man, -9 as a big or old man, +3 as a girl, +5 as a child.
+- formant: optional semitones for how big the speaker sounds (-3 a large chest,
+  +3 a small one). Leave it out and it follows the pitch sensibly; set it only
+  for creatures and giants.
+- Prefer voices whose `quality` is "neural" (voice models the user added), then
+  "enhanced"; "standard" ones are robotic. If a language only has standard
+  voices, say once that the user can add natural ones for free from the Voice
+  tab of the Sound Workshop window ("Add or manage voices").
 - effect: none | radio | telephone | robot | monster | cave | small
 - pause_after: seconds of silence after the line (0.2-0.6 in dialogue).
 Every line gets a speaker; two characters must not sound the same

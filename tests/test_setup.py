@@ -72,7 +72,11 @@ def test_free_code_runs_and_cannot_write_outside_its_folder(tmp_path):
 @pytest.mark.skipif(not shutil.which("say"), reason="needs the macOS say command")
 def test_voice_reads_a_scene():
     voices = voice.list_voices()
-    assert voices and all(v["name"] and "(" not in v["name"] for v in voices)
+    names = [v["name"] for v in voices]
+    assert voices and len(names) == len(set(names))                 # a name picks exactly one voice
+    assert all(v["quality"] in ("standard", "enhanced", "neural") for v in voices)
+    assert all(v["engine"] in ("macos", "piper", "command") for v in voices)
+    assert all(voice.say_name(n) for n in names)
     name = next((v["name"] for v in voices if v["locale"].startswith("en_")), voices[0]["name"])
     story = {"lines": [{"speaker": "A", "voice": name, "text": "Hello.", "pause_after": 0.5},
                        {"speaker": "B", "voice": name, "text": "Hi.", "pitch": -4, "effect": "radio"}]}
@@ -223,3 +227,63 @@ def test_macos_app_bundle_is_complete_and_runs_as_the_virtual_environment(tmp_pa
                             "import sys, sound_workshop; print(sys.executable)"], capture_output=True, text=True,
                            cwd=ROOT, env={"PYTHONEXECUTABLE": str(ROOT / ".venv" / "bin" / "python"), "PATH": "/usr/bin"})
     assert probe.returncode == 0 and probe.stdout.strip() == str(ROOT / ".venv" / "bin" / "python")
+
+
+def test_lowering_the_pitch_keeps_the_voice_from_sounding_like_slowed_tape():
+    import numpy as np
+    from scipy import signal as sg
+    sr = engine.SR
+    rng = np.random.default_rng(0)
+    # a stand-in voice: a 200 Hz buzz shaped by two resonances, like a vowel
+    t = np.arange(sr * 2) / sr
+    buzz = sg.sawtooth(2 * np.pi * 200 * t) + 0.02 * rng.standard_normal(len(t))
+    vowel = sum(sg.lfilter(*sg.iirpeak(f, 8, fs=sr), buzz) for f in (700, 1800))
+
+    def centre(x):
+        spectrum = np.abs(np.fft.rfft(x)) ** 2
+        freqs = np.fft.rfftfreq(len(x), 1 / sr)
+        band = (freqs > 300) & (freqs < 4000)
+        return float((freqs[band] * spectrum[band]).sum() / spectrum[band].sum())
+
+    factor = 2 ** (-6 / 12)
+    lowered = sg.resample(vowel, int(len(vowel) / factor))        # pitch and resonances both fall
+    kept = voice._keep_formants(lowered, factor, 1.0)               # resonances put back
+    assert centre(lowered) < 0.8 * centre(vowel)
+    # a clear step back toward where the resonances were (a real voice recovers more than this buzz)
+    assert abs(centre(kept) - centre(vowel)) < abs(centre(lowered) - centre(vowel)) * 0.75
+    assert len(kept) == len(lowered) and np.all(np.isfinite(kept))
+    assert np.array_equal(voice._keep_formants(lowered[:100], factor, 1.0), lowered[:100])  # too short: untouched
+
+
+def test_added_voice_models_are_found_listed_first_and_can_be_any_program(tmp_path, monkeypatch):
+    import sys
+    monkeypatch.setattr(voice, "VOICES_DIR", tmp_path)
+    assert voice.model_voices() == []
+    (tmp_path / "tr_TR-test-medium.onnx").write_bytes(b"not a real model")
+    (tmp_path / "broken.onnx").write_bytes(b"x")                       # no config beside it: ignored
+    (tmp_path / "tr_TR-test-medium.onnx.json").write_text(json.dumps({"language": {"code": "tr_TR"}}))
+    writer = tmp_path / "beeper.py"   # a stand-in speech program: writes half a second of tone and the text it got
+    writer.write_text(
+        "import sys, wave, math, struct\n"
+        "w = wave.open(sys.argv[2], 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050)\n"
+        "w.writeframes(b''.join(struct.pack('<h', int(9000 * math.sin(i * 0.1))) for i in range(11025)))\n"
+        "w.close(); open(sys.argv[3], 'w').write(sys.argv[1])\n")
+    seen = tmp_path / "seen.txt"
+    (tmp_path / "beeper.voice.json").write_text(json.dumps(
+        {"locale": "de_DE", "command": f"{sys.executable} {writer} {{text}} {{out}} {seen}"}))
+    found = {v["name"]: v for v in voice.model_voices()}
+    assert set(found) == {"tr_TR-test-medium", "beeper"} and found["tr_TR-test-medium"]["engine"] == "piper"
+    if shutil.which("say"):
+        listed = voice.list_voices()
+        assert {v["name"] for v in listed[:2]} == {"tr_TR-test-medium", "beeper"} and listed[0]["quality"] == "neural"
+    # the program gets the text as one argument, quotes and all, and its WAV is resampled to ours
+    text = 'hallo "Welt"; und so weiter'
+    audio = voice.render_line({"voice": "beeper", "text": text})
+    assert abs(len(audio) / engine.SR - 0.5) < 0.02 and seen.read_text() == text
+
+
+def test_voice_downloads_only_accept_real_voice_names():
+    assert voice.voice_card_url("tr_TR-dfki-medium").endswith("/tr/tr_TR/dfki/medium")
+    for bad in ("../../somewhere/else", "--data-dir", "tr_TR", "name with spaces"):
+        with pytest.raises(voice.VoiceError):
+            voice.download_voice(bad)

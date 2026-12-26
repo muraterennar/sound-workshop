@@ -227,8 +227,10 @@ def get_sound(sound_id: str) -> dict:
 
 @tool
 def list_voices(language: str = "") -> list[dict]:
-    """Installed speech voices as [{name, locale}]. language: a locale prefix such
-    as "tr" or "en"; empty returns every voice."""
+    """Installed speech voices as [{name, locale, quality}], best first. language: a
+    locale prefix such as "tr" or "en"; empty returns every voice. Use `name`
+    exactly as given. "neural" voices (models the user added) sound the most natural,
+    then "enhanced"; "standard" ones are robotic."""
     return [v for v in voice.list_voices() if v["locale"].lower().startswith(language.lower())]
 
 
