@@ -1,6 +1,6 @@
 # Sound Workshop (Ses Atölyesi)
 
-[English](README.md) · **Türkçe** · [Deutsch](README.de.md)
+**Diller:** [English](README.md) · **Türkçe** · [Deutsch](README.de.md)
 
 Oyun sesleri için, seçtiğin yapay zekâ asistanıyla çalışan bir macOS atölyesi.
 Sesi sen anlatırsın; asistanın onu küçük bir JSON tarifi olarak tasarlar; yerel
@@ -17,6 +17,9 @@ arcade ve stilize oyunlara yakışır, gerçek kaydın yerini tutmaz.
 
 - **Efekt** — arayüz sesleri, toplama, zıplama, vuruş, patlama, adım, kapı,
   makine uğultusu, ambiyans döngüsü.
+- **Fiziksel modeller** — çarpılan ahşap, metal, cam ve taş (modal sentez),
+  çekilen tel (Karplus-Strong) ve çakıl, yağmur, ateş, döküntü için tanecik
+  bulutları; gerçek nesneler sentezleyici gibi duyulmaz.
 - **Müzik** — notalı kanallar ve davul desenleriyle kısa döngüler ve jingle'lar.
 - **Seslendirme** — replikleri Mac'in yerleşik sesleriyle okur; karakterleri
   perde ve efektle (telsiz, telefon, robot, canavar, mağara) ayırır.
@@ -44,9 +47,30 @@ Asistan Claude Code, Claude Desktop, Cursor, Windsurf, Gemini CLI ya da Model
 Context Protocol konuşan başka bir şey olabilir. Proje belirli bir üreticiye
 bağlı değildir.
 
+Bir asistanın iyi tasarım yapması için gereken her şey sunucudan gelir, tek bir
+üreticinin eklenti düzeninden değil: `recipe_reference` çalışma yöntemini,
+tarif biçimlerini, bir sesi gerçek gibi duyuran kuralları ve uyarlanacak hazır
+tarifleri (kapı, adım, cam, metal, ateş, yağmur…) verir. MCP aracı çağırabilen
+her model aynı bilgiye ulaşır.
+
+Tarif katmanları anlatır; her katman bir dalga ya da fiziksel model, bir zarf
+ve bir filtredir:
+
+```json
+{
+  "name": "coin_pickup",
+  "kind": "one-shot",
+  "layers": [
+    {"wave": "square", "freq": 988, "duration": 0.08, "decay": 0.05, "sustain": 0.5},
+    {"wave": "square", "freq": 1319, "start": 0.07, "duration": 0.3, "decay": 0.25, "sustain": 0}
+  ]
+}
+```
+
 ## Gerekenler
 
-- macOS (`say`, `afplay` ve `sandbox-exec` kullanılır)
+- macOS (seslendirme için `say`, çalma için `afplay`, asistanın yazdığı kodu
+  güvenle çalıştırmak için `sandbox-exec` kullanılır)
 - Python 3.11 ya da üstü
 - Sözle anlatılan sesler için MCP destekleyen bir yapay zekâ asistanı
 - İsteğe bağlı: OGG ve MP3 aktarımı için `ffmpeg`
@@ -66,9 +90,21 @@ Sonraki açılışlarda `Sound Workshop.command` dosyasına çift tıklaman yete
 ## Asistanını bağlama
 
 **Bağlantı** sekmesini aç. Bu bilgisayara göre hazırlanmış ayar bölümünü
-gösterir; onu herhangi bir MCP istemcisinin ayarlarına kopyalarsın. Claude Code
-kuruluysa aynı sekme onu tek tıkla bağlar ve çalışma yöntemini öğreten bir skill
-kurar. Diğer asistanlar yöntemi sunucunun kendisinden alır
+gösterir; onu herhangi bir MCP istemcisinin ayarlarına kopyalarsın:
+
+```json
+{
+  "mcpServers": {
+    "sound-workshop": {
+      "command": "/yol/sound-workshop/.venv/bin/python",
+      "args": ["/yol/sound-workshop/mcp_server.py"]
+    }
+  }
+}
+```
+
+Claude Code kuruluysa aynı sekme onu tek tıkla bağlar ve çalışma yöntemini
+öğreten bir skill kurar. Diğer asistanlar yöntemi sunucunun kendisinden alır
 (`recipe_reference("workflow")`).
 
 Sonra kendi cümlelerinle iste:
@@ -84,16 +120,49 @@ Sonra kendi cümlelerinle iste:
 kendiliğinden mesaj gönderemediği için istek iki yoldan biriyle ulaşır:
 
 - **Dinleyen asistan alır.** Asistanına bir kez "Sound Workshop isteklerini
-  dinle" de. `wait_for_request` ile bekler, gönderdiğin her isteği işler ve sonucu
-  bildirir. Her asistanla çalışır.
+  dinle" de. `wait_for_request` ile bekler, gönderdiğin her isteği işler ve
+  sonucu bildirir. Her asistanla çalışır.
 - **Asistanı şimdi çalıştır.** Pencere o istek için bir komut satırı asistanı
   başlatır: kuruluysa Claude Code, ya da senin yazdığın komut
   (`my-agent --prompt {prompt}`).
 
+## Araçlar
+
+| Araç | Ne yapar |
+|---|---|
+| `recipe_reference` | Çalışma yöntemi, tarif biçimleri ve hazır tarif kitaplığı |
+| `make_sound` | Efekt, ambiyans döngüsü ya da müzik üretir |
+| `make_voice` | Replikleri okur |
+| `make_sound_from_code` | Tarifin yetmediği sesi Python koduyla üretir |
+| `update_sound` | Var olan sesi yerinde yeniden üretir |
+| `list_sounds`, `get_sound` | Kütüphanede arar, tarifi getirir |
+| `list_voices` | Kurulu konuşma seslerini listeler |
+| `play_sound`, `stop_playback` | Hoparlörden çalar, durdurur |
+| `export_sounds` | Oyun klasörüne kopyalar, manifest yazar |
+| `delete_sound` | Kütüphaneden siler |
+| `wait_for_request`, `list_requests`, `finish_request` | Pencereden gönderilen istekleri işler |
+| `open_app` | Masaüstü penceresini açar |
+
+Ses üreten her araç sayısal bir özet döndürür — uzunluk, atak, parlaklık,
+frekans bandı başına enerji, sesin ne kadar tonlu ya da gürültülü olduğu,
+zaman içindeki seviye ve kesik bitiş gibi uyarılar — çünkü asistan ürettiğini
+duyamaz ve işini sayılarla kontrol etmek zorundadır.
+
 ## Diller
 
 Arayüz İngilizce, Türkçe ve Almanca; sol alttan seçilir. İlk açılışta sistem
-dilini izler.
+dilini izler. Bu belge de üç dilde var:
+[English](README.md) · **Türkçe** · [Deutsch](README.de.md).
+Yeni bir dil eklemek için [Katkı](#katkı) bölümüne bak.
+
+## Ses kalitesi, açıkça
+
+Sesler osilatörlerden, gürültüden ve üç fiziksel modelden kurulur. Bu
+ücretsizdir, anında olur, tamamen senindir ve çok şeyi karşılar: arayüz ve
+arcade sesleri, ahşaba, metale ve cama vuruşlar, adımlar, yağmur, ateş,
+uğultular, basit müzik. Kalabalık bir sokağın saha kaydının ya da bir insan
+çığlığının yerini tutmaz; onlar için hâlâ kayıt ya da yapay zekâyla üretilmiş
+ses gerekir.
 
 ## Sınırlar
 
@@ -102,7 +171,49 @@ dilini izler.
 - Seslendirme Mac'in yerleşik sesleridir: anlaşılır ama oyunculuk yoktur.
 - Asistan sonucu dinleyemez; son karar senin kulağındır.
 
-Araç listesi, geliştirme ve çeviri ekleme için [İngilizce README](README.md)'ye bak.
+## Katkı
+
+```bash
+.venv/bin/python -m pytest                 # testler
+.venv/bin/python scripts/mcp_smoke.py      # her MCP aracını gerçek istemciyle dener
+.venv/bin/python scripts/ui_snapshot.py    # her durumun ekran görüntüsü (ekle: <klasör> tr)
+.venv/bin/python scripts/i18n_keys.py      # çeviri kapsamı
+```
+
+| Yol | İçerik |
+|---|---|
+| `sound_workshop/engine.py` | Tarif → ses (efekt ve müzik) |
+| `sound_workshop/voice.py` | Seslendirme |
+| `sound_workshop/reference.py` | Asistanlara sunulan tarif biçimleri ve çalışma yöntemi |
+| `sound_workshop/mcp_server.py` | MCP sunucusu |
+| `sound_workshop/inbox.py`, `runner.py` | Pencereden gönderilen istekler |
+| `sound_workshop/presets.py` | Yapay zekâ gerektirmeyen üreticiler |
+| `sound_workshop/freecode.py` | Asistanın yazdığı kod için kum havuzu |
+| `sound_workshop/library.py` | Kütüphane ve aktarım |
+| `sound_workshop/app.py`, `theme.py` | Pencere ve görünümü |
+| `sound_workshop/i18n.py`, `locales/` | Çeviriler |
+| `skills/sound-workshop/` | Claude Code için skill |
+| `.claude/skills/` | Bu projeyi Claude Code ile geliştirirken kullanılan skill'ler |
+
+**Metin eklemek ya da değiştirmek:** kodda `tr("English text")` yaz,
+`scripts/i18n_keys.py --update` çalıştır, sonra
+`sound_workshop/locales/tr.json` ve `de.json` içindeki yeni boş değerleri
+doldur. **Dil eklemek:** bir kataloğu `<kod>.json` olarak kopyala, çevir ve
+kodu `i18n.py` içindeki `LANGUAGES`'a ekle. Çevrilmemiş bir metin kaldıkça bir
+test başarısız olur.
+
+Seslerin `library/` klasöründedir ve depoya girmez; başka bir yerde tutmak için
+`SOUND_WORKSHOP_LIBRARY` ortam değişkenini ayarla.
+
+Sürüm geçmişi: [CHANGELOG.md](CHANGELOG.md)
+
+## Teşekkür
+
+Fiziksel modeller standart tekniklerdir: ideal serbest çubuğun kısmi ses
+oranlarıyla modal sentez, Karplus-Strong tel modeli ve tanecikli gürültü. Ses
+tasarımı bilgisini kod asistanlarına sunma fikri,
+[sfxwright](https://github.com/m4bwav/sfxwright) gibi topluluk skill'lerine bir
+şey borçludur; onlardan kod ya da metin alınmamıştır.
 
 ## Lisans
 

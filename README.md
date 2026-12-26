@@ -1,6 +1,6 @@
 # Sound Workshop
 
-**English** · [Türkçe](README.tr.md) · [Deutsch](README.de.md)
+**Languages:** **English** · [Türkçe](README.tr.md) · [Deutsch](README.de.md)
 
 A macOS workshop for game audio, driven by the AI assistant of your choice.
 You describe a sound; your assistant designs it as a small JSON recipe; a local
@@ -148,8 +148,17 @@ made and has to check its work by numbers.
 ## Languages
 
 The interface is available in English, Turkish and German; choose one at the
-bottom left. It follows the system language on first start. To add a language,
-see [Contributing](#contributing).
+bottom left. It follows the system language on first start.
+
+This document is available in the same three languages:
+
+| Language | README |
+|---|---|
+| English | [README.md](README.md) |
+| Türkçe | [README.tr.md](README.tr.md) |
+| Deutsch | [README.de.md](README.de.md) |
+
+To add a language, see [Contributing](#contributing).
 
 ## Sound quality, honestly
 
