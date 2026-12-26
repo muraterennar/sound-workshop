@@ -412,6 +412,7 @@ def test_a_piper_voice_without_a_language_entry_is_still_listed(tmp_path):
 
 
 def test_a_voice_dropped_into_the_folder_appears_without_restarting(tmp_path, monkeypatch):
+    pytest.importorskip("PySide6.QtMultimedia")
     from PySide6.QtWidgets import QApplication
     from sound_workshop import app as app_module
     monkeypatch.setattr(voice, "VOICES_DIR", tmp_path)
