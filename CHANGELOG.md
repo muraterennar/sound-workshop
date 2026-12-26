@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.4.0 — 2026-12-26
+
+- **Every tab can ask the assistant.** Effect, Music and Voice each have a
+  description box and a "Send to assistant" button; the options beside it travel
+  with the request as hints. The same tabs keep a "no AI" button for presets, so
+  it is clear which button uses which. The separate Ask tab is gone.
+- **Game tab.** Point it at your game's folder and the assistant reads the code
+  and makes the sounds it is missing. When the window launches Claude Code for
+  this, it may read the project and nothing else.
+- How requests reach the assistant, and the list of requests, now sit below the
+  tabs and apply to all of them.
+
 - Tests run on GitHub Actions for every push and pull request (Linux, about a minute); the full
   macOS suite with speech, the sandbox and the MCP smoke check runs for releases and on request.
 

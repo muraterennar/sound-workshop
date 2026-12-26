@@ -124,15 +124,28 @@ Sonra kendi cümlelerinle iste:
 
 ## Pencereden istek gönderme
 
-İsteği pencerenin **Sor** sekmesinden de yazabilirsin. MCP sunucuları asistana
-kendiliğinden mesaj gönderemediği için istek iki yoldan biriyle ulaşır:
+Soldaki her sekme aynı şekilde çalışır: ne istediğini anlat, istersen
+seçeneklerle daralt ve **Asistana gönder**'e bas.
+
+| Sekme | Ne anlatırsın | Asistan olmadan |
+|---|---|---|
+| **Efekt** | bir ses efekti; kategori, stil, tür, uzunluk ve çekim sayısı ipucudur | **Hazır tarif** seçeneklerden bir başlangıç üretir |
+| **Müzik** | bir döngü ya da jingle; ruh hali, stil, uzunluk ve tempo ipucudur | **Hazır tarif** küçük bir otomatik ezgi üretir |
+| **Seslendirme** | yazılıp seslendirilecek bir sahne ya da repliklerin kendisi | **Repliklerimi aynen oku** |
+| **Oyun** | oyununun klasörünü göster: asistan kodu okur ve eksik sesleri üretir | — |
+
+MCP sunucuları asistana kendiliğinden mesaj gönderemediği için, sekmelerin
+altından isteğin asistanına nasıl ulaşacağını seçersin:
 
 - **Dinleyen asistan alır.** Asistanına bir kez "Sound Workshop isteklerini
   dinle" de. `wait_for_request` ile bekler, gönderdiğin her isteği işler ve
   sonucu bildirir. Her asistanla çalışır.
-- **Asistanı şimdi çalıştır.** Pencere o istek için bir komut satırı asistanı
+- **Asistanı şimdi çalıştır.** Pencere her istek için bir komut satırı asistanı
   başlatır: kuruluysa Claude Code, ya da senin yazdığın komut
   (`my-agent --prompt {prompt}`).
+
+Alttaki liste bekleyen, süren ve biten istekleri gösterir. Açık olan bir sesi
+değiştirmek için değişikliği sesin altındaki kutuya yaz.
 
 ## Araçlar
 

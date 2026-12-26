@@ -8,6 +8,7 @@ when it is installed, and any other tool can be used through a command template.
 """
 from __future__ import annotations
 
+import os
 import shlex
 import subprocess
 
@@ -18,10 +19,13 @@ from .i18n import tr
 TIMEOUT = 900
 
 
-def claude_command() -> list[str] | None:
+def claude_command(read_project: bool = False) -> list[str] | None:
+    """Claude Code for one request. It may use this server's tools and nothing else,
+    plus read-only file tools when the request is about a game project."""
     claude = mcp_setup.find_claude()
+    tools = f"mcp__{mcp_setup.NAME}__*,Skill" + (",Read,Glob,Grep" if read_project else "")
     # {prompt} comes before the tool list: --allowedTools takes every argument after it.
-    return [claude, "-p", "{prompt}", "--allowedTools", f"mcp__{mcp_setup.NAME}__*,Skill"] if claude else None
+    return [claude, "-p", "{prompt}", "--allowedTools", tools] if claude else None
 
 
 def build_command(template: str | list[str], prompt: str) -> list[str]:
@@ -37,8 +41,10 @@ def build_command(template: str | list[str], prompt: str) -> list[str]:
 def run(template: str | list[str], request: dict, inbox: Inbox, timeout: float = TIMEOUT) -> dict:
     """Run the assistant for one request and return the request's final state."""
     command = build_command(template, prompt_for(request))
+    folder = request.get("folder") or None  # a project pass runs inside the project
     try:
-        proc = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout,
+                              cwd=folder if folder and os.path.isdir(folder) else None)
         problem = (proc.stderr or proc.stdout or "").strip()[-300:] if proc.returncode else ""
     except subprocess.TimeoutExpired:
         problem = tr("The assistant did not finish within {n} minutes.", n=int(timeout // 60))

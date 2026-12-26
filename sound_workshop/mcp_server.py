@@ -296,6 +296,7 @@ def delete_sound(sound_id: str) -> str:
 def _request_view(req: dict) -> dict:
     return {"request_id": req["id"], "text": req["text"], "kind": req.get("kind", ""),
             "language": req.get("language", "English"), "change_sound_id": req.get("sound_id", ""),
+            "options": req.get("options") or {}, "project_folder": req.get("folder", ""),
             "status": req["status"], "instructions": prompt_for(req)}
 
 

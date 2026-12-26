@@ -55,10 +55,12 @@ class Inbox:
                       key=lambda r: r.get("created", 0))
 
     def add(self, text: str, kind: str = "", language: str = "English", sound_id: str = "",
-            sound_name: str = "") -> dict:
-        """Queue a request. `sound_id` means: change this existing sound in place."""
+            sound_name: str = "", options: dict | None = None, folder: str = "") -> dict:
+        """Queue a request. `sound_id` means: change this existing sound in place.
+        `options` are the hints chosen in the window; `folder` is a game project to read."""
         req = {"id": time.strftime("%H%M%S-") + uuid.uuid4().hex[:6], "text": text.strip(), "kind": kind,
-               "language": language, "sound_id": sound_id, "sound_name": sound_name, "status": PENDING,
+               "language": language, "sound_id": sound_id, "sound_name": sound_name,
+               "options": dict(options or {}), "folder": folder, "status": PENDING,
                "created": time.time(), "updated": time.time(), "sound_ids": [], "note": ""}
         self._prune()
         return self._write(req)
@@ -122,12 +124,19 @@ class Inbox:
 
 def prompt_for(req: dict) -> str:
     """What a command-line assistant is told when the app launches it for one request."""
-    kind = f" (a {req['kind']})" if req.get("kind") else ""
+    kind = f" {req['kind']}" if req.get("kind") else " sound"
     if req.get("sound_id"):
         task = (f"Change the existing sound with id {req['sound_id']} ({req.get('sound_name', '')}) in place "
                 f"using get_sound and update_sound. The change the user wants: {req['text']}")
+    elif req.get("folder"):
+        task = (f"The game project is at {req['folder']} (read-only: do not change its files). {req['text']} "
+                "Follow the sound-pass method in recipe_reference(\"workflow\"), but do not wait for approval of "
+                "the list: the user reviews the finished sounds in the window.")
     else:
-        task = f"Make this sound{kind}: {req['text']}"
+        task = f"Make this{kind}: {req['text']}"
+    hints = {k: v for k, v in (req.get("options") or {}).items() if v not in ("", None)}
+    if hints:
+        task += "\nThe user chose these options; honour them: " + ", ".join(f"{k} = {v}" for k, v in hints.items())
     return (f"Sound Workshop request {req['id']}. Use the sound-workshop MCP tools "
             f"(read recipe_reference first).\n{task}\n"
             f"Write descriptions and notes in {req.get('language', 'English')}. Do not call play_sound: the app "

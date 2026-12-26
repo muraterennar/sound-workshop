@@ -1,3 +1,4 @@
+import os
 import sys
 import threading
 
@@ -92,3 +93,32 @@ def test_only_one_process_takes_over_a_stale_claim(tmp_path, monkeypatch):
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert len([r for r in results if r]) == 1
+
+
+def test_options_and_a_project_folder_reach_the_assistant(tmp_path):
+    box = inbox.Inbox(tmp_path)
+    req = box.add("a door", "sound effect", "Turkish", options={"style": "Dark / horror", "takes": 3, "empty": ""})
+    prompt = inbox.prompt_for(req)
+    assert "Make this sound effect: a door" in prompt and "style = Dark / horror" in prompt and "takes = 3" in prompt
+    assert "empty" not in prompt
+    game = box.add("Do a sound pass.", options={"at_most_sounds": 8}, folder="/games/kiosk")
+    prompt = inbox.prompt_for(game)
+    assert "/games/kiosk" in prompt and "read-only" in prompt and "at_most_sounds = 8" in prompt
+
+
+def test_claude_may_read_files_only_for_a_project_request(monkeypatch):
+    monkeypatch.setattr(mcp_setup, "find_claude", lambda: "/usr/local/bin/claude")
+    plain, project = runner.claude_command(), runner.claude_command(read_project=True)
+    assert "Read" not in plain[-1] and "Bash" not in project[-1] and "Write" not in project[-1]
+    assert project[-1].endswith("Read,Glob,Grep") and plain[2] == "{prompt}"
+
+
+def test_a_project_request_runs_inside_the_project(tmp_path):
+    box = inbox.Inbox(tmp_path / "lib")
+    game = tmp_path / "game"
+    game.mkdir()
+    req = box.claim(box.add("pass", folder=str(game))["id"])
+    marker = tmp_path / "cwd.txt"
+    code = f"import os; open({str(marker)!r}, 'w').write(os.getcwd())"
+    runner.run([sys.executable, "-c", code, "{prompt}"], req, box)
+    assert os.path.realpath(marker.read_text()) == os.path.realpath(game)

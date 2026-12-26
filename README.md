@@ -122,15 +122,28 @@ Then ask, in your own words:
 
 ## Asking from the window
 
-You can also type a request in the window's **Ask** tab. MCP servers cannot push
-a message to an assistant, so a request is delivered in one of two ways:
+Every tab on the left works the same way: describe what you want, optionally
+narrow it with the options, and press **Send to assistant**.
+
+| Tab | Describe | Without an assistant |
+|---|---|---|
+| **Effect** | a sound effect; category, style, kind, length and takes are hints | **Quick preset** makes a starting point from the options |
+| **Music** | a loop or jingle; mood, style, length and tempo are hints | **Quick preset** makes a small procedural tune |
+| **Voice** | a scene to write and cast, or the lines themselves | **Read my lines as written** |
+| **Game** | point it at your game's folder: the assistant reads the code and makes the sounds it is missing | — |
+
+MCP servers cannot push a message to an assistant, so under the tabs you choose
+how a request reaches yours:
 
 - **A listening assistant picks it up.** Tell your assistant once: "listen for
   Sound Workshop requests". It waits with `wait_for_request`, handles each
   request as you send it, and reports back. Works with every assistant.
-- **Run an assistant now.** The window starts a command-line assistant for that
-  one request — Claude Code if it is installed, or any command you enter
+- **Run an assistant now.** The window starts a command-line assistant for each
+  request — Claude Code if it is installed, or any command you enter
   (`my-agent --prompt {prompt}`).
+
+The list below shows what is waiting, in progress and done. To change a sound
+that is open, describe the change in the box under it.
 
 ## Tools
 

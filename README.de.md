@@ -126,16 +126,28 @@ Dann frag in eigenen Worten:
 
 ## Aus dem Fenster anfragen
 
-Du kannst eine Anfrage auch im Tab **Fragen** eintippen. MCP-Server können einem
-Assistenten nichts von sich aus schicken, deshalb wird eine Anfrage auf einem
-von zwei Wegen zugestellt:
+Jeder Tab links funktioniert gleich: Beschreib, was du möchtest, grenze es bei
+Bedarf mit den Optionen ein und drücke **An Assistenten senden**.
+
+| Tab | Was du beschreibst | Ohne Assistenten |
+|---|---|---|
+| **Effekt** | einen Soundeffekt; Kategorie, Stil, Art, Länge und Takes sind Hinweise | **Schnelles Preset** erzeugt einen Ausgangspunkt aus den Optionen |
+| **Musik** | eine Schleife oder einen Jingle; Stimmung, Stil, Länge und Tempo sind Hinweise | **Schnelles Preset** erzeugt eine kleine prozedurale Melodie |
+| **Sprache** | eine Szene zum Schreiben und Besetzen oder die Zeilen selbst | **Meine Zeilen wie geschrieben vorlesen** |
+| **Spiel** | zeig auf den Ordner deines Spiels: Der Assistent liest den Code und erstellt die fehlenden Sounds | — |
+
+MCP-Server können einem Assistenten nichts von sich aus schicken; deshalb wählst
+du unter den Tabs, wie eine Anfrage deinen Assistenten erreicht:
 
 - **Ein wartender Assistent holt sie ab.** Sag deinem Assistenten einmal: „Warte
   auf Sound-Workshop-Anfragen“. Er wartet mit `wait_for_request`, bearbeitet
   jede Anfrage und meldet das Ergebnis. Funktioniert mit jedem Assistenten.
-- **Assistenten jetzt starten.** Das Fenster startet für diese eine Anfrage
-  einen Kommandozeilen-Assistenten: Claude Code, falls installiert, oder einen
-  Befehl, den du eingibst (`my-agent --prompt {prompt}`).
+- **Assistenten jetzt starten.** Das Fenster startet für jede Anfrage einen
+  Kommandozeilen-Assistenten: Claude Code, falls installiert, oder einen Befehl,
+  den du eingibst (`my-agent --prompt {prompt}`).
+
+Die Liste darunter zeigt, was wartet, läuft und fertig ist. Um einen geöffneten
+Sound zu ändern, beschreib die Änderung im Feld darunter.
 
 ## Werkzeuge
 

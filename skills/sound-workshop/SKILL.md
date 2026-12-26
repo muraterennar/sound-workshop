@@ -72,7 +72,11 @@ The user can type requests in the Sound Workshop window. When they ask you to
 2. If it returns `{"status": "none"}`, call it again — that is the listening.
 3. If it returns a request, follow its `instructions`: make the sound (or, when
    `change_sound_id` is set, change that sound in place with `get_sound` and
-   `update_sound`). Do not call `play_sound`; the window plays the result.
+   `update_sound`). `options` holds what the user chose in the window (style,
+   kind, length, takes, language…): honour it. When `project_folder` is set, the
+   request is a sound pass over that game: read its code (do not change it), then
+   make the sounds without waiting for the list to be approved. Do not call
+   `play_sound`; the window plays the result.
 4. Call `finish_request` with the request id, the ids of the sounds you made or
    changed, and a one-sentence note in the request's language. If you could not
    do it, pass `failed=true` and say why.

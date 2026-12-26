@@ -74,6 +74,15 @@ what to do, without apologising. An empty area says how to fill it. The window
 never mentions a specific assistant vendor except where it offers a convenience
 for one.
 
+## How the left panel is organised
+
+One pattern for every tab, so nobody has to guess which control talks to the AI:
+a description box, the options as hints, a primary **Send to assistant** button,
+and below it (where one exists) a plain button that says "no AI" in its label.
+`_tab()` builds that layout; add a new tab through it. The assistant setting and
+the request list sit under the tabs because they belong to all of them. A
+control that only affects the preset must say so in its tooltip.
+
 ## Behaviour rules that are easy to break
 
 - Anything slow (rendering, `say`, file conversion, a launched assistant) runs in a

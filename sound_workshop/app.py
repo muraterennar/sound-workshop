@@ -16,6 +16,7 @@ import traceback
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSettings, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtMultimedia import QSoundEffect
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
@@ -151,88 +152,157 @@ class MainWindow(QMainWindow):
     def _request_box(self, placeholder: str) -> QPlainTextEdit:
         box = QPlainTextEdit()
         box.setPlaceholderText(placeholder)
-        box.setMinimumHeight(110)
+        box.setMinimumHeight(84)
+        box.setTabChangesFocus(True)
         return box
 
     def _primary(self, text: str, slot) -> QPushButton:
         b = QPushButton(text)
         b.setObjectName("primary")
         b.clicked.connect(slot)
+        return b
+
+    def _preset_button(self, text: str, slot, tip: str) -> QPushButton:
+        b = QPushButton(text)
+        b.setToolTip(tip)
+        b.clicked.connect(slot)
         self.job_buttons.append(b)
         return b
+
+    def _tab(self, intro: str, box: QPlainTextEdit, form: QFormLayout, send, preset: QPushButton | None,
+             extra: QWidget | None = None) -> QWidget:
+        """Every tab works the same way: describe it for the assistant, optionally narrow
+        it with the options, then either send it or (where there is one) make a preset."""
+        ask = self._primary(tr("Send to assistant"), send)
+        ask.setToolTip(tr("Your AI assistant designs it from your description and the options. ⌘↩ also sends."))
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.addWidget(_label(intro, "muted", True))
+        lay.addWidget(box, 1)
+        lay.addLayout(form)
+        if extra is not None:
+            lay.addWidget(extra)
+        lay.addWidget(ask)
+        if preset is not None:
+            lay.addWidget(preset)
+        return w
 
     def _build_left_panel(self) -> QWidget:
         self.job_buttons: list[QPushButton] = []
         tabs = self.tabs = QTabWidget()
-        tabs.addTab(self._build_ask_tab(), tr("Ask"))
 
-        # ---- effect presets
-        w, form = QWidget(), QFormLayout()
-        self.sfx_category = _combo(presets.CATEGORIES)
-        self.sfx_style = _combo({"": N_("Plain"), **presets.STYLES})
+        # ---- effect
+        form = QFormLayout()
+        self.sfx_category = _combo({"": N_("Any"), **presets.CATEGORIES})
+        self.sfx_style = _combo({"": N_("Any"), **presets.STYLES})
         self.sfx_kind = _combo({"": N_("Automatic"), "one-shot": N_("One-shot"),
                                 "set": N_("Set (takes picked at random)"), "loop": N_("Loop")})
         self.sfx_duration = QDoubleSpinBox(minimum=0, maximum=30, singleStep=0.1, decimals=1)
         self.sfx_duration.setSpecialValueText(tr("Automatic"))
         self.sfx_duration.setSuffix(" " + tr("s"))
         self.sfx_takes = QSpinBox(minimum=1, maximum=6)
-        self.sfx_name = QLineEdit()
-        self.sfx_name.setPlaceholderText(tr("Optional, e.g. player_jump"))
+        self.sfx_text = self._request_box(
+            tr("Describe the sound: material + action + space.\n"
+               "E.g. a metal cash drawer sliding open, small shop, short ring"))
         for label, widget in [(tr("Category"), self.sfx_category), (tr("Style"), self.sfx_style),
                               (tr("Kind"), self.sfx_kind), (tr("Length"), self.sfx_duration),
-                              (tr("Takes"), self.sfx_takes), (tr("Name"), self.sfx_name)]:
+                              (tr("Takes"), self.sfx_takes)]:
             form.addRow(label, widget)
-        lay = QVBoxLayout(w)
-        lay.addWidget(_label(tr("A quick starting point made on this Mac, different each time. "
-                                "For a sound you describe in words, ask your AI assistant."), "muted", True))
-        lay.addLayout(form)
-        lay.addStretch(1)
-        lay.addWidget(self._primary(tr("Generate effect"), self._make_sfx))
-        tabs.addTab(w, tr("Effect"))
+        tabs.addTab(self._tab(
+            tr("Describe the effect and send it to your assistant. The options are optional hints."),
+            self.sfx_text, form, self._ask_sfx,
+            self._preset_button(tr("Quick preset, no AI"), self._make_sfx,
+                                tr("Makes a starting point on this Mac from the options alone, different each "
+                                   "time. It does not read the description."))), tr("Effect"))
 
-        # ---- music presets
-        w, form = QWidget(), QFormLayout()
-        self.mus_mood = _combo(presets.MOODS)
-        self.mus_style = _combo(MUSIC_STYLES)
+        # ---- music
+        form = QFormLayout()
+        self.mus_mood = _combo({"": N_("Any"), **presets.MOODS})
+        self.mus_style = _combo({"": N_("Any"), **MUSIC_STYLES})
         self.mus_kind = _combo({"loop": N_("Loop"), "one-shot": N_("Short jingle (one-shot)")})
         self.mus_bars = _combo(["2", "4", "8", "16"], "4")
         self.mus_bpm = QSpinBox(minimum=0, maximum=240, singleStep=5)
         self.mus_bpm.setSpecialValueText(tr("Automatic"))
+        self.mus_text = self._request_box(
+            tr("Describe the music.\nE.g. night shift in an empty shop, slow and slightly eerie"))
         for label, widget in [(tr("Mood"), self.mus_mood), (tr("Style"), self.mus_style),
                               (tr("Kind"), self.mus_kind), (tr("Length (bars)"), self.mus_bars),
                               (tr("Tempo (BPM)"), self.mus_bpm)]:
             form.addRow(label, widget)
-        lay = QVBoxLayout(w)
-        lay.addWidget(_label(tr("A small procedural tune: chords, bass, a wandering lead and drums. "
-                                "Edit the notes afterwards, or ask your AI assistant for something specific."),
-                             "muted", True))
-        lay.addLayout(form)
-        lay.addStretch(1)
-        lay.addWidget(self._primary(tr("Generate music"), self._make_music))
-        tabs.addTab(w, tr("Music"))
+        tabs.addTab(self._tab(
+            tr("Describe the music and send it to your assistant. The options are optional hints."),
+            self.mus_text, form, self._ask_music,
+            self._preset_button(tr("Quick preset, no AI"), self._make_music,
+                                tr("Makes a small procedural tune on this Mac from the options alone: chords, "
+                                   "bass, a wandering lead and drums."))), tr("Music"))
 
         # ---- speech
-        w, form = QWidget(), QFormLayout()
+        form = QFormLayout()
         self.voc_lang = _combo(VOICE_LANGUAGES, i18n.language())
-        self.voc_effect = _combo(list(voice.EFFECTS))
+        self.voc_effect = _combo({"": N_("Any"), **{e: e for e in voice.EFFECTS}})
         self.voc_text = self._request_box(
-            tr("Write the lines, one per row, as Speaker: text.\n"
+            tr("Describe the scene, or write the lines as Speaker: text.\n"
                "Cashier: We are closing.\nCustomer: I wanted one more thing."))
         self.voc_voices = _label("", "muted", True)
         self.voc_lang.currentIndexChanged.connect(self._show_voices)
         form.addRow(tr("Language"), self.voc_lang)
         form.addRow(tr("Effect"), self.voc_effect)
-        lay = QVBoxLayout(w)
-        lay.addWidget(_label(tr("Read with the Mac's built-in voices. Each speaker gets their own voice or pitch."),
-                             "muted", True))
-        lay.addLayout(form)
-        lay.addWidget(self.voc_voices)
-        lay.addWidget(self.voc_text, 1)
-        lay.addWidget(self._primary(tr("Read aloud"), self._make_voice))
-        tabs.addTab(w, tr("Voice"))
+        tabs.addTab(self._tab(
+            tr("Describe a scene and your assistant writes and casts it, or write the lines yourself. "
+               "Speech uses the Mac's built-in voices."),
+            self.voc_text, form, self._ask_voice,
+            self._preset_button(tr("Read my lines as written, no AI"), self._make_voice,
+                                tr("Reads the lines exactly as typed. Each speaker gets their own voice or pitch.")),
+            self.voc_voices), tr("Voice"))
         self._show_voices()
+
+        # ---- a whole game
+        form = QFormLayout()
+        self.game_dir = QLineEdit(self.settings.value("game_dir", ""))
+        self.game_dir.setPlaceholderText(tr("Your game's project folder"))
+        pick = QPushButton(tr("Choose…"))
+        pick.clicked.connect(self._pick_game)
+        row = QHBoxLayout()
+        row.addWidget(self.game_dir, 1)
+        row.addWidget(pick)
+        self.game_max = QSpinBox(minimum=3, maximum=40, value=12)
+        self.game_text = self._request_box(
+            tr("Optional notes.\nE.g. only the customer and till interactions; no ambience"))
+        form.addRow(tr("Project"), row)
+        form.addRow(tr("At most"), self.game_max)
+        tabs.addTab(self._tab(
+            tr("Your assistant reads the game's code, lists the moments that need a sound and makes them all. "
+               "It only reads the project; delete what you do not like and export the rest."),
+            self.game_text, form, self._ask_game, None), tr("Game"))
+
         tabs.addTab(self._build_connect_tab(), tr("Connect"))
         self.connect_tab = tabs.count() - 1
+        send = QShortcut(QKeySequence("Ctrl+Return"), self)
+        send.activated.connect(self._send_current)
+
+        # ---- shared by every tab: who gets the request, and what happened to it
+        delivery = {"listen": N_("A listening assistant picks it up")}
+        if runner.claude_command():
+            delivery["claude"] = N_("Run Claude Code now")
+        delivery["custom"] = N_("Run my own command now")
+        self.ask_delivery = _combo(delivery, self.settings.value("delivery", "claude" if "claude" in delivery
+                                                                 else "listen"))
+        self.ask_delivery.currentIndexChanged.connect(self._delivery_changed)
+        self.ask_command = QLineEdit(self.settings.value("command", ""))
+        self.ask_command.setPlaceholderText("my-agent --prompt {prompt}")
+        self.ask_command.setToolTip(tr("The command that starts your assistant. {prompt} is replaced by the "
+                                       "request; the assistant must have this MCP server connected."))
+        self.ask_hint = _label("", "muted", True)
+        self.requests = QListWidget()
+        self.requests.setFixedHeight(74)
+        self.requests.setSelectionMode(QAbstractItemView.NoSelection)
+        self.requests.setFocusPolicy(Qt.NoFocus)
+        self.requests.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.requests.setTextElideMode(Qt.ElideRight)
+        clear = QPushButton(tr("Clear finished"))
+        clear.setObjectName("link")
+        clear.setCursor(Qt.PointingHandCursor)
+        clear.clicked.connect(self._clear_requests)
 
         self.language_box = QComboBox()
         for code, name in i18n.LANGUAGES.items():
@@ -243,7 +313,7 @@ class MainWindow(QMainWindow):
         self.progress.setTextVisible(False)
         self.progress.setRange(0, 1)
         self.status = _label(tr("Ready."), wrap=True)
-        self.status.setMinimumHeight(36)
+        self.status.setMinimumHeight(34)
         self.status.setAlignment(Qt.AlignTop | Qt.AlignLeft)
 
         logo = QLabel()
@@ -259,12 +329,26 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(panel)
         lay.addLayout(brand)
         lay.addWidget(tabs, 1)
+        arow = QHBoxLayout()
+        arow.addWidget(_label(tr("Assistant"), "sub"))
+        arow.addWidget(self.ask_delivery, 1)
+        lay.addLayout(arow)
+        lay.addWidget(self.ask_command)
+        lay.addWidget(self.ask_hint)
+        rrow = QHBoxLayout()
+        rrow.addWidget(_label(tr("Requests"), "sub"))
+        rrow.addStretch(1)
+        rrow.addWidget(clear)
+        lay.addLayout(rrow)
+        lay.addWidget(self.requests)
         lay.addWidget(self.progress)
         lay.addWidget(self.status)
         row = QHBoxLayout()
         row.addWidget(QLabel(tr("Language")))
         row.addWidget(self.language_box, 1)
         lay.addLayout(row)
+        self._delivery_changed()
+        self._refresh_requests(announce=False)
         return panel
 
     def _language_changed(self):
@@ -278,62 +362,14 @@ class MainWindow(QMainWindow):
             return self._status(tr("Wait for the current job to finish, then switch language."), True)
         self.language_requested.emit(code)
 
-    # ---- asking the connected assistant
-    def _build_ask_tab(self) -> QWidget:
-        self.ask_kind = _combo({"": N_("Anything"), "sound effect": N_("Effect"), "music loop": N_("Music"),
-                                "voice line": N_("Voice")})
-        self.ask_text = self._request_box(
-            tr("Describe the sound: material + action + space.\n"
-               "E.g. a metal cash drawer sliding open, small shop, short ring"))
-        delivery = {"listen": N_("A listening assistant picks it up")}
-        if runner.claude_command():
-            delivery["claude"] = N_("Run Claude Code now")
-        delivery["custom"] = N_("Run my own command now")
-        self.ask_delivery = _combo(delivery, self.settings.value("delivery", "claude" if "claude" in delivery
-                                                                 else "listen"))
-        self.ask_delivery.currentIndexChanged.connect(self._delivery_changed)
-        self.ask_command = QLineEdit(self.settings.value("command", ""))
-        self.ask_command.setPlaceholderText("my-agent --prompt {prompt}")
-        self.ask_command.setToolTip(tr("The command that starts your assistant. {prompt} is replaced by the "
-                                       "request; the assistant must have this MCP server connected."))
-        self.ask_hint = _label("", "muted", True)
-        send = QPushButton(tr("Send to assistant"))
-        send.setObjectName("primary")
-        send.setToolTip(tr("⌘↩ also sends"))
-        send.clicked.connect(self._ask)
-        send.setShortcut("Ctrl+Return")
-        self.requests = QListWidget()
-        self.requests.setMaximumHeight(128)
-        self.requests.setSelectionMode(QAbstractItemView.NoSelection)
-        self.requests.setFocusPolicy(Qt.NoFocus)
-        self.requests.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.requests.setTextElideMode(Qt.ElideRight)
-        clear = QPushButton(tr("Clear finished"))
-        clear.setObjectName("link")
-        clear.setCursor(Qt.PointingHandCursor)
-        clear.clicked.connect(self._clear_requests)
-        form = QFormLayout()
-        form.addRow(tr("Kind"), self.ask_kind)
-        form.addRow(tr("Deliver"), self.ask_delivery)
-        w = QWidget()
-        lay = QVBoxLayout(w)
-        lay.addWidget(_label(tr("Your AI assistant designs the sound and it appears in the library."),
-                             "muted", True))
-        lay.addLayout(form)
-        lay.addWidget(self.ask_command)
-        lay.addWidget(self.ask_hint)
-        lay.addWidget(self.ask_text, 1)
-        lay.addWidget(send)
-        row = QHBoxLayout()
-        row.addWidget(_label(tr("Requests"), "sub"))
-        row.addStretch(1)
-        row.addWidget(clear)
-        lay.addLayout(row)
-        lay.addWidget(self.requests)
-        self._delivery_changed()
-        self._refresh_requests(announce=False)
-        return w
+    def _pick_game(self):
+        folder = QFileDialog.getExistingDirectory(self, tr("Your game's project folder"),
+                                                  self.game_dir.text() or str(Path.home()))
+        if folder:
+            self.game_dir.setText(folder)
+            self.settings.setValue("game_dir", folder)
 
+    # ---- asking the connected assistant
     def _delivery_changed(self):
         mode = self.ask_delivery.currentData()
         self.settings.setValue("delivery", mode)
@@ -341,29 +377,70 @@ class MainWindow(QMainWindow):
         self.ask_hint.setText({
             "listen": tr("Works with any assistant. Tell it once: “listen for Sound Workshop requests”. "
                          "Requests wait here until it picks them up."),
-            "claude": tr("Starts Claude Code in the background for this one request. It must be connected "
+            "claude": tr("Starts Claude Code in the background for each request. It must be connected "
                          "(see the Connect tab)."),
-            "custom": tr("Starts your command for this one request. Use {prompt} where the request goes."),
+            "custom": tr("Starts your command for each request. Use {prompt} where the request goes."),
         }[mode])
 
-    def _ask(self):
-        self._send_request(self.ask_text.toPlainText(), self.ask_kind.currentData())
+    def _send_current(self):
+        """⌘↩: send whatever the visible tab (or the change box) holds."""
+        if self.refine_text.hasFocus():
+            return self._refine()
+        actions = [self._ask_sfx, self._ask_music, self._ask_voice, self._ask_game]
+        if self.tabs.currentIndex() < len(actions):
+            actions[self.tabs.currentIndex()]()
 
-    def _send_request(self, text: str, kind: str = "", sound: dict | None = None):
+    @staticmethod
+    def _chosen(**options) -> dict:
+        """Only the options the user actually set, as hints for the assistant."""
+        return {k: v for k, v in options.items() if v not in ("", None, 0, 0.0)}
+
+    def _ask_sfx(self):
+        self._send_request(self.sfx_text.toPlainText(), "sound effect", options=self._chosen(
+            category=presets.CATEGORIES.get(self.sfx_category.currentData(), ""),
+            style=presets.STYLES.get(self.sfx_style.currentData(), ""), kind=self.sfx_kind.currentData(),
+            length_seconds=self.sfx_duration.value(),
+            takes=self.sfx_takes.value() if self.sfx_takes.value() > 1 else 0))
+
+    def _ask_music(self):
+        self._send_request(self.mus_text.toPlainText(), "piece of music", options=self._chosen(
+            mood=presets.MOODS.get(self.mus_mood.currentData(), ""),
+            style=MUSIC_STYLES.get(self.mus_style.currentData(), ""), kind=self.mus_kind.currentData(),
+            length_bars=int(self.mus_bars.currentData()), tempo_bpm=self.mus_bpm.value()))
+
+    def _ask_voice(self):
+        voices = [v["name"] for v in self._voices_for_language()]
+        self._send_request(self.voc_text.toPlainText(), "voice scene", options=self._chosen(
+            language=VOICE_LANGUAGES[self.voc_lang.currentData()], effect=self.voc_effect.currentData(),
+            installed_voices=", ".join(voices[:12])))
+
+    def _ask_game(self):
+        folder = self.game_dir.text().strip()
+        if not folder or not Path(folder).is_dir():
+            return self._status(tr("Choose your game's project folder first."), True)
+        self.settings.setValue("game_dir", folder)
+        notes = self.game_text.toPlainText().strip()
+        text = "Do a sound pass over this game: read its code, list the moments that should make a sound, "\
+               "and make them all with one coherent palette." + (f" Notes from the user: {notes}" if notes else "")
+        self._send_request(text, "", options={"at_most_sounds": self.game_max.value(),
+                                              "group": Path(folder).name}, folder=folder)
+
+    def _send_request(self, text: str, kind: str = "", sound: dict | None = None, options: dict | None = None,
+                      folder: str = ""):
         """Queue a request for the assistant and, if asked to, launch one for it."""
         if not text.strip():
             return self._status(tr("Describe what you want first."), True)
         mode = self.ask_delivery.currentData()
         template = None
         if mode == "claude":
-            template = runner.claude_command()
+            template = runner.claude_command(read_project=bool(folder))
         elif mode == "custom":
             template = self.ask_command.text().strip()
             self.settings.setValue("command", template)
             if not template:
                 return self._status(tr("Enter the command that starts your assistant."), True)
         req = self.inbox.add(text, kind, i18n.language_name(), (sound or {}).get("id", ""),
-                             (sound or {}).get("name", ""))
+                             (sound or {}).get("name", ""), options=options, folder=folder)
         if template:
             req = self.inbox.claim(req["id"]) or req  # ours: a listening assistant must not take it too
             box = self.inbox
@@ -814,7 +891,7 @@ class MainWindow(QMainWindow):
         connect.setObjectName("primary")
         connect.clicked.connect(lambda: self.tabs.setCurrentIndex(self.connect_tab))
         preset = QPushButton(tr("Or generate a quick preset"))
-        preset.clicked.connect(lambda: self.tabs.setCurrentIndex(1))
+        preset.clicked.connect(lambda: self.tabs.setCurrentIndex(0))
         row = QHBoxLayout()
         row.addWidget(connect)
         row.addWidget(preset)
@@ -1276,27 +1353,25 @@ class MainWindow(QMainWindow):
         self._start(w)
 
     def _make_sfx(self):
-        category = self.sfx_category.currentData()
+        category = self.sfx_category.currentData() or random.choice(list(presets.CATEGORIES))
         recipe = presets.sfx(category, self.sfx_style.currentData(), self.sfx_duration.value(),
                              self.sfx_kind.currentData(), seed=random.randrange(10**9))
-        if self.sfx_name.text().strip():
-            recipe["name"] = self.sfx_name.text().strip()
-        self._generate(tr("Generating…"), "sfx", recipe, tr("Preset: {name}", name=self.sfx_category.currentText()),
-                       self.sfx_takes.value())
+        self._generate(tr("Generating…"), "sfx", recipe,
+                       tr("Preset: {name}", name=tr(presets.CATEGORIES[category])), self.sfx_takes.value())
 
     def _make_music(self):
-        recipe = presets.music(self.mus_mood.currentData(), self.mus_style.currentData(),
+        mood = self.mus_mood.currentData() or random.choice(list(presets.MOODS))
+        recipe = presets.music(mood, self.mus_style.currentData(),
                                int(self.mus_bars.currentData()), self.mus_bpm.value(),
                                self.mus_kind.currentData() == "loop", seed=random.randrange(10**9))
-        self._generate(tr("Generating…"), "music", recipe,
-                       tr("Preset: {name}", name=self.mus_mood.currentText()))
+        self._generate(tr("Generating…"), "music", recipe, tr("Preset: {name}", name=tr(presets.MOODS[mood])))
 
     def _make_voice(self):
         names = [v["name"] for v in self._voices_for_language()]
         if not names:
             return self._status(tr("No voice is installed for this language."), True)
         text = self.voc_text.toPlainText()
-        story = presets.scene(text, names[:4], self.voc_effect.currentData())
+        story = presets.scene(text, names[:4], self.voc_effect.currentData() or "none")
         if not story["lines"]:
             return self._status(tr("Write at least one line first."), True)
         self._generate(tr("Reading…"), "voice", story, text.strip()[:200])
