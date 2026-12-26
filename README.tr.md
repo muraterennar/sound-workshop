@@ -84,10 +84,16 @@ git clone https://github.com/muraterennar/sound-workshop.git
 cd sound-workshop
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m sound_workshop
+.venv/bin/python scripts/build_macos_app.py --install
+open -a "Sound Workshop"
 ```
 
-Sonraki açılışlarda `Sound Workshop.command` dosyasına çift tıklaman yeterli.
+Derleme adımı bu bilgisayar için `Sound Workshop.app` oluşturur ve
+`~/Applications` içine kopyalar; böylece Spotlight ve Launchpad'den açılır,
+Dock'ta kendi adı ve simgesiyle görünür. (`.venv/bin/python -m sound_workshop`
+ile doğrudan çalıştırmak da olur, ama macOS o zaman pencereyi "Python" diye
+adlandırır.) Proje klasörünü taşırsan ya da Python'u yükseltirsen uygulamayı
+yeniden derle.
 
 ## Asistanını bağlama
 

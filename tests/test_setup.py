@@ -195,3 +195,26 @@ def test_app_icon_files_exist_in_every_format_and_match_the_logo(tmp_path):
     theme.apply(app)
     assert not app.windowIcon().isNull()
     theme.identify_process()  # must be harmless on every platform
+
+
+@pytest.mark.skipif(__import__("sys").platform != "darwin", reason="builds a macOS app bundle")
+def test_macos_app_bundle_is_complete_and_runs_as_the_virtual_environment(tmp_path):
+    import plistlib
+    import subprocess
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import build_macos_app
+    if not (ROOT / ".venv" / "bin" / "python").exists():
+        pytest.skip("needs the project's .venv")
+    app = build_macos_app.build(tmp_path)
+    info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+    assert info["CFBundleName"] == "Sound Workshop" and info["CFBundleShortVersionString"] == sound_workshop.__version__
+    assert (app / "Contents" / "Resources" / f"{info['CFBundleIconFile']}.icns").stat().st_size > 10_000
+    launcher = app / "Contents" / "MacOS" / info["CFBundleExecutable"]
+    assert launcher.stat().st_mode & 0o111 and "PYTHONEXECUTABLE" in launcher.read_text()
+    assert subprocess.run(["codesign", "--verify", str(app)], capture_output=True).returncode == 0
+    # the interpreter inside the bundle really behaves as the project's environment
+    probe = subprocess.run([str(app / "Contents" / "MacOS" / "python"), "-c",
+                            "import sys, sound_workshop; print(sys.executable)"], capture_output=True, text=True,
+                           cwd=ROOT, env={"PYTHONEXECUTABLE": str(ROOT / ".venv" / "bin" / "python"), "PATH": "/usr/bin"})
+    assert probe.returncode == 0 and probe.stdout.strip() == str(ROOT / ".venv" / "bin" / "python")

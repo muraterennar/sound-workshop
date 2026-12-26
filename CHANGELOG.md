@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.3.3 — 2026-12-26
+
+- **A real macOS app.** `scripts/build_macos_app.py` builds `Sound Workshop.app`
+  for your machine (`--install` copies it to `~/Applications`). Opened that way
+  the app has its own name in the menu bar and its own icon in the Dock, the app
+  switcher and Mission Control; started from a terminal it was "Python" with
+  Python's rocket. `Sound Workshop.command` and the MCP tool `open_app` use the
+  bundle when it exists.
+
 ## 0.3.2 — 2026-12-26
 
 - **A logo and an app icon.** The mark is one envelope on the dark screen: a sharp

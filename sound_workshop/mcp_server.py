@@ -332,8 +332,13 @@ def finish_request(request_id: str, sound_ids: list[str] | None = None, note: st
 def open_app() -> str:
     """Open the Sound Workshop desktop window, where the user can browse the library,
     listen, and tweak sounds with sliders."""
-    subprocess.Popen([sys.executable, "-m", "sound_workshop"], cwd=ROOT, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, start_new_session=True)
+    bundle = ROOT / "Sound Workshop.app"
+    if sys.platform == "darwin" and bundle.is_dir():
+        # the app bundle, so the window is "Sound Workshop" to macOS rather than "Python"
+        subprocess.Popen(["open", str(bundle)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        subprocess.Popen([sys.executable, "-m", "sound_workshop"], cwd=ROOT, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
     return "Opened"
 
 

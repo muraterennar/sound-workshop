@@ -86,10 +86,16 @@ git clone https://github.com/muraterennar/sound-workshop.git
 cd sound-workshop
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m sound_workshop
+.venv/bin/python scripts/build_macos_app.py --install
+open -a "Sound Workshop"
 ```
 
-Danach genügt ein Doppelklick auf `Sound Workshop.command`.
+Der Build-Schritt erzeugt `Sound Workshop.app` für diesen Rechner und kopiert
+sie nach `~/Applications`; so lässt sie sich über Spotlight und das Launchpad
+öffnen und erscheint mit eigenem Namen und Symbol im Dock. (Ein direkter Start
+mit `.venv/bin/python -m sound_workshop` funktioniert auch, aber macOS nennt
+das Fenster dann „Python“.) Erstelle die App neu, wenn du den Projektordner
+verschiebst oder Python aktualisierst.
 
 ## Assistenten verbinden
 

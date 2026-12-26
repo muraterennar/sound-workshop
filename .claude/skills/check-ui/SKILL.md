@@ -56,6 +56,15 @@ Linux, the dock on macOS) and `theme.identify_process()` gives Windows an
 application id so the taskbar does not file the window under Python. Keep the
 mark legible at 16 px: nothing thinner than about 8% of the box.
 
+On macOS the name in the menu bar and the icon in the Dock, the app switcher and
+Mission Control come from the bundle the running program lives in, not from
+anything set at run time. Started with `python -m sound_workshop` the app is
+therefore "Python" with Python's icon whatever Qt is told. `scripts/build_macos_app.py`
+builds `Sound Workshop.app`, whose launcher runs a copy of the interpreter from
+inside the bundle with `PYTHONEXECUTABLE` pointing at the virtual environment.
+Check the result with `lsappinfo list | grep -A3 "Sound Workshop"`: the bundle id
+must be ours. After changing the icon or the version, rebuild the bundle.
+
 ## Wording
 
 Every string goes through `tr()`; see `add-translation`. Write plainly and to
