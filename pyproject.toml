@@ -1,0 +1,39 @@
+[project]
+name = "ses-atolyesi"
+version = "0.1.0"
+description = "Oyun sesi atölyesi: efekt, müzik ve seslendirmeyi Claude tasarlar, yerel bir sentez motoru üretir."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Murat Eren Nar" }]
+requires-python = ">=3.11"
+dependencies = ["PySide6>=6.6", "numpy>=1.26", "scipy>=1.11", "mcp>=2,<3"]
+keywords = ["game-audio", "sound-effects", "synthesizer", "mcp", "claude"]
+classifiers = [
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Sound/Audio :: Sound Synthesis",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+ses-atolyesi = "ses_atolyesi.app:main"
+ses-atolyesi-mcp = "ses_atolyesi.mcp_server:main"
+
+[project.urls]
+Repository = "https://github.com/muraterennar/ses-atolyesi"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["ses_atolyesi"]
+
+[tool.setuptools.package-data]
+ses_atolyesi = ["assets/*.svg"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

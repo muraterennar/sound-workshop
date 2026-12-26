@@ -1,0 +1,255 @@
+"""Ses Atölyesi MCP sunucusu: motoru ve kütüphaneyi başka Claude oturumlarına açar.
+
+Masaüstü uygulamasında tarifi `claude -p` yazar; burada tarifi, sunucuya bağlanan
+oturumdaki Claude kendisi yazar ve bu araçlarla sese çevirir. Kütüphane ortaktır:
+buradan üretilen ses uygulamada da görünür.
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import functools
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+from . import __version__, engine, freecode, prompts, voice
+from .library import Library
+
+ROOT = Path(__file__).resolve().parent.parent
+INSTRUCTIONS = """\
+Ses Atölyesi makes game audio locally with a small synth engine: sound effects,
+loops, simple music, and speech through the Mac's built-in voices. You design the
+sound as a JSON recipe and these tools render it to WAV files in a shared library.
+Call `recipe_reference` once per session before writing your first recipe. You
+cannot hear the result: read the returned analysis, and use `play_sound` so the
+user can listen. Load the `ses-atolyesi` skill for the workflow.
+"""
+server = MCPServer("ses-atolyesi", instructions=INSTRUCTIONS, version=__version__)
+
+
+def tool(fn):
+    """Aracı kaydeder; beklenen hataların iletisini çağıran Claude'a ulaştırır."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except (engine.RecipeError, voice.VoiceError, ValueError, RuntimeError, OSError) as e:
+            raise ToolError(str(e)) from e
+    return server.tool()(wrapper)
+
+
+_player: subprocess.Popen | None = None
+
+
+def _lib() -> Library:
+    return Library()
+
+
+def _analysis(x: np.ndarray) -> dict:
+    """Dinleyemeyen biri için sesin sayısal özeti."""
+    spectrum = np.abs(np.fft.rfft(x))
+    freqs = np.fft.rfftfreq(len(x), 1.0 / engine.SR)
+    total = float(spectrum.sum()) or 1.0
+    rms = float(np.sqrt(np.mean(x ** 2)))
+    third = max(1, len(x) // 3)
+    parts = [float(np.sqrt(np.mean(x[i * third:(i + 1) * third] ** 2))) for i in range(3)]
+    return {
+        "duration_s": round(len(x) / engine.SR, 3),
+        "peak": round(float(np.max(np.abs(x))), 3),
+        "rms_db": round(20 * np.log10(max(rms, 1e-9)), 1),
+        "brightness_hz": int(float((freqs * spectrum).sum()) / total),
+        "loudest_hz": int(freqs[int(np.argmax(spectrum))]),
+        "level_start_mid_end": [round(p, 3) for p in parts],
+    }
+
+
+def _summary(item: dict, audios: list[np.ndarray] | None = None) -> dict:
+    out = {"id": item["id"], "name": item["name"], "type": item["type"],
+           "kind": (item.get("recipe") or {}).get("kind", ""), "group": item.get("group", ""),
+           "description": item.get("description", ""), "duration_s": item.get("duration", 0),
+           "paths": item.get("files", [])}
+    if audios:
+        out["analysis"] = _analysis(audios[0])
+    return out
+
+
+def _find(sound_id: str) -> dict:
+    item = _lib().get(sound_id)
+    if item is None:
+        raise ValueError(f"No sound with id {sound_id!r}. Use list_sounds to find ids.")
+    return item
+
+
+def _render(kind_of: str, recipe: dict, takes: int) -> list[np.ndarray]:
+    if kind_of == "voice":
+        return [voice.render_story(recipe)[0]]
+    if kind_of == "code":
+        return [freecode.run_code(str(recipe.get("code", "")), str(recipe.get("kind", "one-shot")),
+                                  engine._num(recipe, "gain", 0.85))]
+    base = int(engine._num(recipe, "seed", 0))
+    return [engine.render(recipe if i == 0 else engine.vary(recipe, base + i * 101))
+            for i in range(max(1, min(8, takes)))]
+
+
+@tool
+def recipe_reference(kind: str = "sfx") -> str:
+    """How to write a recipe. kind: "sfx" (effects, ambience), "music", "voice" or
+    "code" (free-form Python for sounds the recipe format cannot express).
+    Read the one you need before your first make_* call of a session."""
+    parts = {"sfx": [prompts.ENGINE_REFERENCE],
+             "music": [prompts.ENGINE_REFERENCE, prompts.MUSIC_REFERENCE],
+             "voice": [prompts.VOICE_REFERENCE], "code": [prompts.CODE_REFERENCE]}
+    if kind not in parts:
+        raise ValueError('kind must be "sfx", "music", "voice" or "code"')
+    return "\n\n".join(parts[kind])
+
+
+@tool
+def make_sound(recipe: dict[str, Any], takes: int = 1, group: str = "", request: str = "") -> dict:
+    """Render a sound-effect or music recipe to WAV and save it in the library.
+
+    recipe: see recipe_reference("sfx") / ("music"). takes: number of slightly
+    varied takes (use 3-4 for kind "set": footsteps, hits, coins). group: a tag such
+    as the game's name. request: the user's own words, kept with the sound.
+    Returns id, absolute WAV paths and a numeric analysis of the first take."""
+    kind_of = "music" if engine.is_music(recipe) else "sfx"
+    if kind_of == "sfx" and recipe.get("kind") == "set" and takes < 2:
+        takes = 3
+    audios = _render(kind_of, recipe, takes)
+    return _summary(_lib().add(kind_of, recipe, audios, request=request, group=group), audios)
+
+
+@tool
+def make_voice(title: str, lines: list[dict[str, Any]], group: str = "", request: str = "") -> dict:
+    """Read dialogue or narration aloud with the Mac's voices and save one WAV.
+
+    lines: [{speaker, voice, text, rate, pitch, effect, pause_after}] - see
+    recipe_reference("voice"). `voice` must be a name from list_voices whose
+    locale matches the language of `text`."""
+    installed = {v["name"] for v in voice.list_voices()}
+    unknown = sorted({str(l.get("voice")) for l in lines if l.get("voice") not in installed})
+    if unknown:
+        raise ValueError(f"Voices not installed: {', '.join(unknown)}. Call list_voices.")
+    story = {"title": title, "lines": lines}
+    audios = _render("voice", story, 1)
+    return _summary(_lib().add("voice", story, audios, request=request, group=group), audios)
+
+
+@tool
+def make_sound_from_code(name: str, description: str, code: str, kind: str = "one-shot",
+                         group: str = "", request: str = "") -> dict:
+    """Render a sound from Python when a recipe is not enough. `code` must define
+    render(sr) -> mono numpy array; see recipe_reference("code"). Runs sandboxed
+    with no network and no file access."""
+    recipe = {"name": name, "description": description, "kind": kind, "code": code}
+    audios = _render("code", recipe, 1)
+    return _summary(_lib().add("code", recipe, audios, request=request, group=group), audios)
+
+
+@tool
+def update_sound(sound_id: str, recipe: dict[str, Any]) -> dict:
+    """Replace a library sound's recipe and re-render it in place (same id, same
+    number of takes). For voice pass {title, lines}; for code {name, description,
+    kind, code}. Use this to iterate instead of piling up near-duplicates."""
+    item = _find(sound_id)
+    audios = _render(item["type"], recipe, len(item.get("files") or []) or 1)
+    return _summary(_lib().update(item, recipe, audios), audios)
+
+
+@tool
+def list_sounds(query: str = "", group: str = "", limit: int = 50) -> list[dict]:
+    """Search the library (newest first). query matches name, description and the
+    original request; group filters by tag. Check here before making a sound."""
+    q = query.lower().strip()
+    out = []
+    for item in _lib().items():
+        text = " ".join(str(item.get(k, "")) for k in ("name", "description", "request")).lower()
+        if (not q or all(w in text for w in q.split())) and (not group or item.get("group") == group):
+            out.append(_summary(item))
+    return out[:max(1, limit)]
+
+
+@tool
+def get_sound(sound_id: str) -> dict:
+    """A library sound's full recipe, paths and original request."""
+    item = _find(sound_id)
+    return {**_summary(item), "recipe": item.get("recipe"), "request": item.get("request", ""),
+            "trigger": item.get("trigger", "")}
+
+
+@tool
+def list_voices(language: str = "") -> list[dict]:
+    """Installed speech voices as [{name, locale}]. language: a locale prefix such
+    as "tr" or "en"; empty returns every voice."""
+    return [v for v in voice.list_voices() if v["locale"].lower().startswith(language.lower())]
+
+
+@tool
+def play_sound(sound_id: str, take: int = 1) -> str:
+    """Play a library sound on the user's speakers so they can judge it. Returns
+    immediately; a new call stops the previous playback."""
+    global _player
+    files = _find(sound_id).get("files") or []
+    if not files:
+        raise ValueError("This sound has no audio file.")
+    path = files[max(0, min(take - 1, len(files) - 1))]
+    if _player and _player.poll() is None:
+        _player.terminate()
+    _player = subprocess.Popen(["afplay", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return f"Playing {Path(path).name}"
+
+
+@tool
+def stop_playback() -> str:
+    """Stop whatever play_sound started."""
+    if _player and _player.poll() is None:
+        _player.terminate()
+        return "Stopped"
+    return "Nothing was playing"
+
+
+@tool
+def export_sounds(sound_ids: list[str], destination: str, format: str = "wav") -> dict:
+    """Copy sounds into a game project folder and write/merge manifest.json
+    ({name: {files, kind, gain}}). format: wav (Unity, Unreal), ogg (Godot, web)
+    or mp3. Files are named after each sound's name; existing files with the same
+    name are overwritten."""
+    if format not in ("wav", "ogg", "mp3"):
+        raise ValueError('format must be "wav", "ogg" or "mp3"')
+    dest = Path(destination).expanduser()
+    if not dest.is_absolute():
+        raise ValueError("destination must be an absolute path")
+    items = [_find(i) for i in sound_ids]
+    manifest = _lib().export(items, dest, format)
+    return {"destination": str(dest), "manifest": str(manifest),
+            "files": sorted(p.name for p in dest.iterdir() if p.suffix[1:] == format)}
+
+
+@tool
+def delete_sound(sound_id: str) -> str:
+    """Remove a sound from the library for good. Only when the user asks."""
+    item = _find(sound_id)
+    _lib().delete(sound_id)
+    return f"Deleted {item['name']}"
+
+
+@tool
+def open_app() -> str:
+    """Open the Ses Atölyesi desktop window, where the user can browse the library,
+    listen, and tweak sounds with sliders."""
+    subprocess.Popen([sys.executable, "-m", "ses_atolyesi"], cwd=ROOT, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    return "Opened"
+
+
+def main() -> None:
+    server.run()
+
+
+if __name__ == "__main__":
+    main()

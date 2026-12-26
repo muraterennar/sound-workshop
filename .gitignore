@@ -1,0 +1,10 @@
+.venv/
+library/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.DS_Store
+.claude/settings.local.json

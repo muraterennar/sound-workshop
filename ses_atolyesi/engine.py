@@ -1,0 +1,539 @@
+"""Ses motoru: JSON tarifini (efekt ya da müzik) mono ses dalgasına çevirir.
+
+Tarif biçimi prompts.py içindeki ENGINE_REFERENCE metninde anlatılır; Claude o
+metne göre tarif yazar, bu dosya tarifi çalar. Bilinmeyen alanlar yok sayılır,
+eksik alanlar varsayılan değer alır; bozuk bir tarif sessizlik değil hata verir.
+"""
+from __future__ import annotations
+
+import copy
+import re
+import wave
+from pathlib import Path
+
+import numpy as np
+from scipy import signal
+
+SR = 44100
+MAX_SFX_SECONDS = 60.0
+MAX_MUSIC_SECONDS = 180.0
+NOISES = ("noise", "pink", "brown")
+WAVES = ("sine", "square", "saw", "triangle") + NOISES
+
+
+class RecipeError(ValueError):
+    """Tarif çalınamayacak kadar bozuk."""
+
+
+def _num(d: dict, key: str, default: float) -> float:
+    v = d.get(key, default)
+    if v is None or isinstance(v, bool):
+        return float(default)
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return float(default)
+    return v if np.isfinite(v) else float(default)
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+# ---------------------------------------------------------------- kaynaklar
+
+def _noise(kind: str, n: int, rng: np.random.Generator) -> np.ndarray:
+    w = rng.uniform(-1.0, 1.0, n)
+    if kind == "pink":
+        b = [0.049922035, -0.095993537, 0.050612699, -0.004408786]
+        a = [1.0, -2.494956002, 2.017265875, -0.522189400]
+        w = signal.lfilter(b, a, w)
+    elif kind == "brown":
+        w = signal.lfilter([0.02], [1.0, -0.98], w)
+    else:
+        return w
+    peak = np.max(np.abs(w)) if n else 0.0
+    return w / peak if peak > 0 else w
+
+
+def _osc(name: str, freq: np.ndarray, rng: np.random.Generator,
+         duty: float, fm_ratio: float, fm_index: float) -> np.ndarray:
+    n = len(freq)
+    if name in NOISES:
+        return _noise(name, n, rng)
+    phase = np.cumsum(freq) / SR  # devir cinsinden
+    if fm_index > 0 and fm_ratio > 0:
+        phase = phase + fm_index * np.sin(2 * np.pi * phase * fm_ratio) / (2 * np.pi)
+    frac = phase % 1.0
+    if name == "square":
+        return np.where(frac < duty, 1.0, -1.0)
+    if name == "saw":
+        return 2.0 * frac - 1.0
+    if name == "triangle":
+        return 2.0 * np.abs(2.0 * frac - 1.0) - 1.0
+    return np.sin(2 * np.pi * phase)
+
+
+def _curve(start: float, end: float, n: int) -> np.ndarray:
+    """start'tan end'e üstel yaklaşan n örnek (vurmalı seslerde doğal söner)."""
+    if n <= 0:
+        return np.zeros(0)
+    x = np.linspace(0.0, 1.0, n, endpoint=False)
+    shape = (1.0 - np.exp(-5.0 * x)) / (1.0 - np.exp(-5.0))
+    return start + (end - start) * shape
+
+
+def _adsr(n: int, a: float, d: float, s: float, r: float) -> np.ndarray:
+    total = n / SR
+    a = _clamp(a, 0.0, total)
+    d, r = max(0.0, d), max(0.0, r)
+    if d + r > total - a:  # sığmıyorsa sönüm ve bırakmayı aynı oranda kısalt
+        fit = (total - a) / (d + r)
+        d, r = d * fit, r * fit
+    s = _clamp(s, 0.0, 1.0)
+    na, nd, nr = int(a * SR), int(d * SR), int(r * SR)
+    ns = max(0, n - na - nd - nr)
+    release_from = s if (nd > 0 or ns > 0) else 1.0
+    parts = [
+        np.linspace(0.0, 1.0, na, endpoint=False),
+        _curve(1.0, s, nd),
+        np.full(ns, s),
+        _curve(release_from, 0.0, nr),
+    ]
+    env = np.concatenate(parts)
+    if len(env) < n:
+        env = np.pad(env, (0, n - len(env)))
+    return env[:n]
+
+
+# ----------------------------------------------------------------- filtreler
+
+def _biquad(kind: str, fc: float, q: float):
+    fc = _clamp(fc, 20.0, SR * 0.45)
+    q = _clamp(q, 0.3, 20.0)
+    w0 = 2 * np.pi * fc / SR
+    alpha = np.sin(w0) / (2 * q)
+    c = np.cos(w0)
+    if kind == "highpass":
+        b = [(1 + c) / 2, -(1 + c), (1 + c) / 2]
+    elif kind == "bandpass":
+        b = [alpha, 0.0, -alpha]
+    else:
+        b = [(1 - c) / 2, 1 - c, (1 - c) / 2]
+    a = [1 + alpha, -2 * c, 1 - alpha]
+    return np.array(b) / a[0], np.array(a) / a[0]
+
+
+def apply_filter(x: np.ndarray, kind: str, c0: float, c1: float | None = None,
+                 q: float = 0.7) -> np.ndarray:
+    if kind not in ("lowpass", "highpass", "bandpass") or len(x) == 0:
+        return x
+    c0 = _clamp(c0, 20.0, SR * 0.45)
+    c1 = c0 if c1 is None else _clamp(c1, 20.0, SR * 0.45)
+    if abs(c1 - c0) < 1.0:
+        b, a = _biquad(kind, c0, q)
+        return signal.lfilter(b, a, x)
+    out = np.empty_like(x)
+    block = 256
+    zi = np.zeros(2)
+    n = len(x)
+    for i in range(0, n, block):
+        fc = c0 * (c1 / c0) ** (i / n)
+        b, a = _biquad(kind, fc, q)
+        out[i:i + block], zi = signal.lfilter(b, a, x[i:i + block], zi=zi)
+    return out
+
+
+# ------------------------------------------------------------------ katman
+
+def render_layer(layer: dict, rng: np.random.Generator, *, freq: float | None = None,
+                 duration: float | None = None, transpose: float = 0.0,
+                 time_scale: float = 1.0) -> np.ndarray:
+    """Tek bir katmanı (ya da müzikte tek bir notayı) üretir."""
+    name = str(layer.get("wave", "sine")).lower()
+    if name not in WAVES:
+        raise RecipeError(f"Bilinmeyen dalga türü: {name!r}. Geçerli: {', '.join(WAVES)}")
+    ts = _clamp(time_scale, 0.1, 10.0)
+    dur = duration if duration is not None else _num(layer, "duration", 0.3) * ts
+    dur = _clamp(dur, 0.005, MAX_SFX_SECONDS)
+    n = max(1, int(dur * SR))
+    t = np.arange(n) / SR
+    x = t / dur
+
+    base = _num(layer, "freq", 440.0)
+    end = _num(layer, "freq_end", base)
+    if freq is not None:  # müzik notası: tarifteki kayma oranını koru
+        end = freq * (end / base) if base > 0 else freq
+        base = freq
+    pitch = 2.0 ** (transpose / 12.0)
+    base = _clamp(base * pitch, 1.0, SR * 0.45)
+    end = _clamp(end * pitch, 1.0, SR * 0.45)
+    if str(layer.get("curve", "exp")).lower() == "lin":
+        f = base + (end - base) * x
+    else:
+        f = base * (end / base) ** x
+
+    arp = layer.get("arp")
+    if isinstance(arp, (list, tuple)) and arp:
+        rate = _clamp(_num(layer, "arp_rate", 12.0) / ts, 0.5, 200.0)
+        steps = np.array([float(s) for s in arp if isinstance(s, (int, float))] or [0.0])
+        f = f * 2.0 ** (steps[(t * rate).astype(int) % len(steps)] / 12.0)
+
+    vib_depth = _num(layer, "vibrato_depth", 0.0)
+    if vib_depth:
+        f = f * 2.0 ** (vib_depth * np.sin(2 * np.pi * _num(layer, "vibrato_rate", 6.0) * t) / 12.0)
+
+    sig = _osc(name, f, rng, _clamp(_num(layer, "duty", 0.5), 0.05, 0.95),
+               _num(layer, "fm_ratio", 0.0), _num(layer, "fm_index", 0.0))
+
+    sig = sig * _adsr(n, _num(layer, "attack", 0.005) * ts, _num(layer, "decay", 0.1) * ts,
+                      _num(layer, "sustain", 0.6), _num(layer, "release", 0.1) * ts)
+
+    trem = _clamp(_num(layer, "tremolo_depth", 0.0), 0.0, 1.0)
+    if trem:
+        lfo = 0.5 + 0.5 * np.sin(2 * np.pi * _num(layer, "tremolo_rate", 8.0) * t)
+        sig = sig * (1.0 - trem * lfo)
+
+    kind = str(layer.get("filter", "none")).lower()
+    if kind != "none":
+        c0 = _num(layer, "cutoff", 2000.0)
+        sig = apply_filter(sig, kind, c0, _num(layer, "cutoff_end", c0),
+                           _num(layer, "resonance", 0.7))
+
+    return sig * _clamp(_num(layer, "volume", 0.8), 0.0, 2.0)
+
+
+# ------------------------------------------------------------------ efektler
+
+def apply_effects(x: np.ndarray, fx: dict | None, rng: np.random.Generator) -> np.ndarray:
+    if not fx or len(x) == 0:
+        return x
+    dist = _clamp(_num(fx, "distortion", 0.0), 0.0, 1.0)
+    if dist > 0:
+        peak = np.max(np.abs(x)) or 1.0
+        drive = 1.0 + dist * 20.0
+        x = np.tanh(x / peak * drive) / np.tanh(drive) * peak
+
+    crush = _clamp(_num(fx, "bitcrush", 0.0), 0.0, 1.0)
+    if crush > 0:
+        peak = np.max(np.abs(x)) or 1.0
+        hold = 1 + int(crush * 10)
+        levels = 2.0 ** (16 - crush * 12) / 2.0
+        x = np.repeat(x[::hold], hold)[:len(x)]
+        x = np.round(x / peak * levels) / levels * peak
+
+    hp = _num(fx, "highpass", 0.0)
+    if hp > 20:
+        x = apply_filter(x, "highpass", hp)
+    lp = _num(fx, "lowpass", 0.0)
+    if 20 < lp < SR * 0.45:
+        x = apply_filter(x, "lowpass", lp)
+
+    mix = _clamp(_num(fx, "delay_mix", 0.0), 0.0, 1.0)
+    dt = _clamp(_num(fx, "delay_time", 0.0), 0.0, 2.0)
+    if mix > 0 and dt > 0.005:
+        fb = _clamp(_num(fx, "delay_feedback", 0.3), 0.0, 0.9)
+        step = int(dt * SR)
+        taps, g = [], mix
+        while g > 0.01 and len(taps) < 24:
+            taps.append(g)
+            g *= fb
+        out = np.zeros(len(x) + step * len(taps))
+        out[:len(x)] = x
+        for i, g in enumerate(taps, start=1):
+            out[i * step:i * step + len(x)] += x * g
+        x = out
+
+    rev = _clamp(_num(fx, "reverb", 0.0), 0.0, 1.0)
+    if rev > 0:
+        decay = 0.3 + _clamp(_num(fx, "reverb_size", 0.4), 0.0, 1.0) * 3.0
+        m = int(decay * SR)
+        ir = rng.standard_normal(m) * np.exp(-6.9 * np.arange(m) / m)
+        ir = apply_filter(ir, "lowpass", 5000.0)
+        ir /= np.sqrt(np.sum(ir ** 2)) or 1.0
+        wet = signal.fftconvolve(x, ir)
+        dry = np.pad(x, (0, len(wet) - len(x)))
+        x = dry * (1.0 - 0.4 * rev) + wet * rev
+    return x
+
+
+def _finalize(x: np.ndarray, gain: float, loop: bool) -> np.ndarray:
+    if len(x) == 0:
+        raise RecipeError("Tarif hiç ses üretmedi.")
+    x = x - np.mean(x)
+    peak = np.max(np.abs(x))
+    if peak < 1e-6:
+        raise RecipeError("Tarif sessiz çıktı (bütün katmanların sesi sıfır).")
+    x = x / peak * 0.95 * _clamp(gain, 0.05, 1.0)
+    if not loop:
+        fi, fo = min(len(x), int(0.001 * SR)), min(len(x), int(0.006 * SR))
+        x[:fi] *= np.linspace(0, 1, fi)
+        x[-fo:] *= np.linspace(1, 0, fo)
+    return x
+
+
+def _trim_tail(x: np.ndarray, floor: float = 1e-4) -> np.ndarray:
+    peak = np.max(np.abs(x)) if len(x) else 0.0
+    if peak == 0:
+        return x
+    loud = np.nonzero(np.abs(x) > peak * floor)[0]
+    return x[:loud[-1] + 1] if len(loud) else x
+
+
+# -------------------------------------------------------------------- efekt
+
+def render_sfx(recipe: dict, seed: int | None = None) -> np.ndarray:
+    layers = [l for l in recipe.get("layers") or [] if isinstance(l, dict)]
+    if not layers:
+        raise RecipeError("Tarifte hiç katman yok.")
+    rng = np.random.default_rng(int(seed if seed is not None else _num(recipe, "seed", 0)))
+    ts = _clamp(_num(recipe, "time_scale", 1.0), 0.1, 10.0)
+    transpose = _num(recipe, "transpose", 0.0)
+    rendered = []
+    for layer in layers:
+        start = _clamp(_num(layer, "start", 0.0) * ts, 0.0, MAX_SFX_SECONDS)
+        rendered.append((int(start * SR), render_layer(layer, rng, transpose=transpose, time_scale=ts)))
+    total = min(max(s + len(a) for s, a in rendered), int(MAX_SFX_SECONDS * SR))
+    mix = np.zeros(total)
+    for s, a in rendered:
+        a = a[:max(0, total - s)]
+        mix[s:s + len(a)] += a
+    mix = apply_effects(mix, recipe.get("effects"), rng)
+    loop = str(recipe.get("kind", "one-shot")).lower() == "loop"
+    if loop:
+        mix = _crossfade_loop(mix[:total] if len(mix) > total * 2 else mix)
+    else:
+        mix = _trim_tail(mix)
+    return _finalize(mix, _num(recipe, "gain", 0.85), loop)
+
+
+def _crossfade_loop(x: np.ndarray) -> np.ndarray:
+    """Sonu başa eriterek dikişsiz döngü yapar (eş güçlü geçiş)."""
+    k = int(min(len(x) * 0.25, 0.75 * SR))
+    if k < 16:
+        return x
+    ramp = np.linspace(0.0, np.pi / 2, k)
+    out = x[:len(x) - k].copy()
+    out[:k] = out[:k] * np.sin(ramp) + x[len(x) - k:] * np.cos(ramp)
+    return out
+
+
+# -------------------------------------------------------------------- müzik
+
+_SEMITONE = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+_NOTE_RE = re.compile(r"^([A-Ga-g])([#b]?)(-?\d)$")
+_TOKEN_RE = re.compile(r"(\[[^\]]*\]|[^\s:\[\]]+)(?::([0-9]*\.?[0-9]+))?")
+
+
+def note_to_freq(name: str) -> float:
+    m = _NOTE_RE.match(name.strip())
+    if not m:
+        raise RecipeError(f"Nota okunamadı: {name!r} (örnek: C4, F#3, Bb2)")
+    semis = _SEMITONE[m.group(1).upper()] + {"#": 1, "b": -1, "": 0}[m.group(2)]
+    midi = 12 * (int(m.group(3)) + 1) + semis
+    return 440.0 * 2.0 ** ((midi - 69) / 12.0)
+
+
+def parse_notes(text: str) -> list[tuple[list[float], float]]:
+    """'C4:1 -:0.5 [C4 E4 G4]:2' -> [(frekanslar, vuruş), ...]; '-' sustur."""
+    out = []
+    for tok, beats in _TOKEN_RE.findall(text or ""):
+        length = float(beats) if beats else 1.0
+        if length <= 0:
+            continue
+        if tok in ("-", "_", "r", "R"):
+            out.append(([], length))
+        elif tok.startswith("["):
+            out.append(([note_to_freq(p) for p in tok[1:-1].split()], length))
+        else:
+            out.append(([note_to_freq(tok)], length))
+    return out
+
+
+DRUMS = {
+    "kick": [{"wave": "sine", "freq": 150, "freq_end": 42, "duration": 0.28, "attack": 0.001,
+              "decay": 0.25, "sustain": 0, "release": 0.02, "volume": 1.0},
+             {"wave": "noise", "duration": 0.02, "attack": 0.001, "decay": 0.018, "sustain": 0,
+              "release": 0.001, "volume": 0.25, "filter": "lowpass", "cutoff": 3000}],
+    "snare": [{"wave": "noise", "duration": 0.18, "attack": 0.001, "decay": 0.16, "sustain": 0,
+               "release": 0.01, "volume": 0.8, "filter": "bandpass", "cutoff": 2200, "resonance": 0.6},
+              {"wave": "triangle", "freq": 200, "freq_end": 140, "duration": 0.1, "attack": 0.001,
+               "decay": 0.09, "sustain": 0, "release": 0.005, "volume": 0.5}],
+    "hat": [{"wave": "noise", "duration": 0.05, "attack": 0.001, "decay": 0.045, "sustain": 0,
+             "release": 0.003, "volume": 0.5, "filter": "highpass", "cutoff": 7000}],
+    "openhat": [{"wave": "noise", "duration": 0.3, "attack": 0.001, "decay": 0.28, "sustain": 0,
+                 "release": 0.01, "volume": 0.45, "filter": "highpass", "cutoff": 6000}],
+    "clap": [{"wave": "noise", "duration": 0.15, "attack": 0.001, "decay": 0.13, "sustain": 0,
+              "release": 0.01, "volume": 0.7, "filter": "bandpass", "cutoff": 1300, "resonance": 1.2,
+              "tremolo_rate": 70, "tremolo_depth": 0.8}],
+    "tom": [{"wave": "sine", "freq": 180, "freq_end": 90, "duration": 0.3, "attack": 0.001,
+             "decay": 0.27, "sustain": 0, "release": 0.02, "volume": 0.9}],
+    "perc": [{"wave": "triangle", "freq": 900, "freq_end": 600, "duration": 0.07, "attack": 0.001,
+              "decay": 0.06, "sustain": 0, "release": 0.005, "volume": 0.6}],
+}
+_VELOCITY = {"X": 1.0, "x": 0.75, "o": 0.4}
+
+
+def _drum_hit(name: str, rng: np.random.Generator) -> np.ndarray:
+    layers = DRUMS.get(name.lower())
+    if layers is None:
+        raise RecipeError(f"Bilinmeyen davul: {name!r}. Geçerli: {', '.join(DRUMS)}")
+    parts = [render_layer(l, rng) for l in layers]
+    out = np.zeros(max(len(p) for p in parts))
+    for p in parts:
+        out[:len(p)] += p
+    return out
+
+
+def _add(buf: np.ndarray, pos: int, a: np.ndarray) -> None:
+    a = a[:max(0, len(buf) - pos)]
+    buf[pos:pos + len(a)] += a
+
+
+def render_music(recipe: dict, seed: int | None = None) -> np.ndarray:
+    tracks = [t for t in recipe.get("tracks") or [] if isinstance(t, dict)]
+    if not tracks:
+        raise RecipeError("Müzik tarifinde hiç kanal (track) yok.")
+    rng = np.random.default_rng(int(seed if seed is not None else _num(recipe, "seed", 0)))
+    bpm = _clamp(_num(recipe, "bpm", 120.0) / _clamp(_num(recipe, "time_scale", 1.0), 0.25, 4.0), 30, 320)
+    beat = 60.0 / bpm
+    transpose = _num(recipe, "transpose", 0.0)
+
+    plans = []  # (track, olaylar[(vuruş, hazır ses üretici)], uzunluk_vuruş)
+    for tr in tracks:
+        if str(tr.get("type", "")).lower() == "drums" or "patterns" in tr:
+            spb = _clamp(_num(tr, "steps_per_beat", 4), 1, 12)
+            events, length = [], 0.0
+            for drum, pattern in (tr.get("patterns") or {}).items():
+                pattern = re.sub(r"[\s|]", "", str(pattern))
+                length = max(length, len(pattern) / spb)
+                events += [(i / spb, ("drum", drum, _VELOCITY[ch]))
+                           for i, ch in enumerate(pattern) if ch in _VELOCITY]
+        else:
+            events, length = [], 0.0
+            for freqs, beats in parse_notes(str(tr.get("notes", ""))):
+                events += [(length, ("note", fq, beats)) for fq in freqs]
+                length += beats
+        if length > 0:
+            plans.append((tr, events, length))
+    if not plans:
+        raise RecipeError("Müzik tarifindeki kanallar boş.")
+
+    total_beats = _num(recipe, "beats", 0.0) or max(p[2] for p in plans)
+    total_beats = min(total_beats, MAX_MUSIC_SECONDS / beat)
+    loop_len = int(total_beats * beat * SR)
+    tail = int(4.0 * SR)
+    mix = np.zeros(loop_len + tail)
+    drum_cache: dict[str, np.ndarray] = {}
+
+    for tr, events, length in plans:
+        buf = np.zeros(loop_len + tail)
+        inst = tr.get("instrument") if isinstance(tr.get("instrument"), dict) else {}
+        release = _num(inst, "release", 0.1)
+        repeats = int(np.ceil(total_beats / length)) if tr.get("repeat", True) else 1
+        for rep in range(repeats):
+            for at, ev in events:
+                pos_beats = rep * length + at
+                if pos_beats >= total_beats:
+                    continue
+                pos = int(pos_beats * beat * SR)
+                if ev[0] == "drum":
+                    if ev[1] not in drum_cache:
+                        drum_cache[ev[1]] = _drum_hit(ev[1], rng)
+                    _add(buf, pos, drum_cache[ev[1]] * ev[2])
+                else:
+                    _add(buf, pos, render_layer(inst, rng, freq=ev[1], transpose=transpose,
+                                                duration=ev[2] * beat + release))
+        fx = tr.get("effects")
+        if isinstance(fx, dict):
+            buf = apply_effects(buf, fx, rng)[:loop_len + tail]
+            buf = np.pad(buf, (0, loop_len + tail - len(buf)))
+        mix += buf * _clamp(_num(tr, "volume", 0.7), 0.0, 2.0)
+
+    mix = apply_effects(mix, recipe.get("effects"), rng)
+    loop = str(recipe.get("kind", "loop")).lower() == "loop"
+    if loop:  # döngü sonundan taşan kuyruğu başa katla: dikiş duyulmaz
+        out = mix[:loop_len].copy()
+        rest = mix[loop_len:]
+        while len(rest):
+            chunk = rest[:loop_len]
+            out[:len(chunk)] += chunk
+            rest = rest[loop_len:]
+        mix = out
+    else:
+        mix = _trim_tail(mix)
+    return _finalize(mix, _num(recipe, "gain", 0.8), loop)
+
+
+# -------------------------------------------------------------------- genel
+
+def is_music(recipe: dict) -> bool:
+    return str(recipe.get("type", "")).lower() == "music" or "tracks" in recipe
+
+
+def render(recipe: dict, seed: int | None = None) -> np.ndarray:
+    if not isinstance(recipe, dict):
+        raise RecipeError("Tarif bir JSON nesnesi olmalı.")
+    return render_music(recipe, seed) if is_music(recipe) else render_sfx(recipe, seed)
+
+
+def vary(recipe: dict, seed: int, amount: float = 0.08) -> dict:
+    """Aynı sesin başka bir çekimi: perde, süre ve seviyeyi biraz oynatır."""
+    out = copy.deepcopy(recipe)
+    out["seed"] = int(seed)
+    rng = np.random.default_rng(int(seed))
+
+    def jitter(d: dict, key: str, amt: float) -> None:
+        if isinstance(d.get(key), (int, float)) and not isinstance(d.get(key), bool):
+            d[key] = round(d[key] * (1.0 + rng.uniform(-amt, amt)), 4)
+
+    for layer in out.get("layers") or []:
+        if not isinstance(layer, dict):
+            continue
+        shift = 1.0 + rng.uniform(-amount, amount)
+        for key in ("freq", "freq_end"):
+            if isinstance(layer.get(key), (int, float)):
+                layer[key] = round(layer[key] * shift, 3)
+        jitter(layer, "duration", amount / 2)
+        jitter(layer, "volume", amount)
+        jitter(layer, "cutoff", amount)
+        jitter(layer, "decay", amount)
+    return out
+
+
+def write_wav(path: str | Path, x: np.ndarray) -> Path:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pcm = (np.clip(x, -1.0, 1.0) * 32767.0).astype("<i2")
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(pcm.tobytes())
+    return path
+
+
+def read_wav(path: str | Path) -> np.ndarray:
+    with wave.open(str(path), "rb") as w:
+        ch, width, rate, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
+        raw = w.readframes(n)
+    if width != 2:
+        raise RecipeError(f"Yalnızca 16 bit WAV okunur: {path}")
+    x = np.frombuffer(raw, dtype="<i2").astype(np.float64) / 32768.0
+    if ch > 1:
+        x = x.reshape(-1, ch).mean(axis=1)
+    if rate != SR:
+        x = signal.resample_poly(x, SR, rate)
+    return x
+
+
+def peaks(x: np.ndarray, width: int) -> np.ndarray:
+    """Dalga çizimi için sütun başına (min, max) çiftleri."""
+    if len(x) == 0 or width <= 0:
+        return np.zeros((0, 2))
+    edges = np.linspace(0, len(x), width + 1).astype(int)
+    out = np.zeros((width, 2))
+    for i in range(width):
+        seg = x[edges[i]:max(edges[i] + 1, edges[i + 1])]
+        out[i] = (seg.min(), seg.max())
+    return out
