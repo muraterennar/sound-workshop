@@ -20,6 +20,9 @@ Speech from outside: any text-to-speech service or program, and any finished WAV
   the `import_voice_take` tool, then plays and exports like everything else.
 - Lines accept optional `provider` and `ref_audio` fields; older scenes are
   unchanged.
+- A Piper voice whose settings leave out the language is recognised by its file
+  name (`tr_TR-name-quality.onnx`), so voices trained by others work when dropped
+  into `voices/`.
 
 ## 0.6.1 — 2026-12-26
 
