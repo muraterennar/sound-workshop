@@ -16,6 +16,9 @@ retro, arcade and stylised games and does not replace real recordings.
 
 - **Effects** — interface sounds, pickups, jumps, hits, explosions, footsteps,
   doors, machine hums, ambience loops.
+- **Physical models** — struck wood, metal, glass and stone (modal synthesis),
+  plucked strings (Karplus-Strong) and grain clouds for gravel, rain, fire and
+  debris, so real-world objects do not sound like a synth.
 - **Music** — short loops and jingles from note tracks and drum patterns.
 - **Speech** — reads lines with the Mac's built-in voices and tells characters
   apart with pitch and effects (radio, telephone, robot, monster, cave).
@@ -42,7 +45,13 @@ The assistant can be Claude Code, Claude Desktop, Cursor, Windsurf, Gemini CLI,
 or anything else that speaks the Model Context Protocol. Nothing in the project
 depends on a particular vendor.
 
-A recipe describes layers — a waveform, an envelope and a filter each:
+Everything an assistant needs to design well travels through the server, not
+through any one vendor's plugin system: `recipe_reference` serves the working
+method, the recipe formats, the rules that make a sound read as real, and a
+cookbook of complete recipes (doors, footsteps, glass, metal, fire, rain…) to
+adapt. Any model that can call MCP tools gets the same knowledge.
+
+A recipe describes layers — a waveform or physical model, an envelope and a filter each:
 
 ```json
 {
@@ -118,7 +127,7 @@ a message to an assistant, so a request is delivered in one of two ways:
 
 | Tool | What it does |
 |---|---|
-| `recipe_reference` | The working method and the recipe formats |
+| `recipe_reference` | The working method, the recipe formats and a cookbook of complete recipes |
 | `make_sound` | Renders an effect, an ambience loop or music |
 | `make_voice` | Reads lines aloud |
 | `make_sound_from_code` | Renders a sound from Python when a recipe is not enough |
@@ -131,14 +140,24 @@ a message to an assistant, so a request is delivered in one of two ways:
 | `wait_for_request`, `list_requests`, `finish_request` | Handle requests sent from the window |
 | `open_app` | Opens the desktop window |
 
-Every tool that makes a sound returns a numeric analysis (length, brightness,
-level over time), because the assistant cannot hear what it made.
+Every tool that makes a sound returns a numeric analysis — length, attack,
+brightness, energy per band, how tonal or noisy it is, level over time, and
+warnings such as a cut-off ending — because the assistant cannot hear what it
+made and has to check its work by numbers.
 
 ## Languages
 
 The interface is available in English, Turkish and German; choose one at the
 bottom left. It follows the system language on first start. To add a language,
 see [Contributing](#contributing).
+
+## Sound quality, honestly
+
+Sounds are built from oscillators, noise and three physical models. That is
+free, instant and entirely yours to ship, and it covers a lot: interface and
+arcade sounds, impacts on wood, metal and glass, footsteps, rain, fire, drones,
+simple music. It will not pass for a field recording of a busy street or a
+human scream; for those you still want recorded or AI-generated audio.
 
 ## Limits
 
@@ -181,6 +200,14 @@ Your sounds live in `library/`, which is not part of the repository; set
 `SOUND_WORKSHOP_LIBRARY` to keep them elsewhere.
 
 History: [CHANGELOG.md](CHANGELOG.md)
+
+## Acknowledgements
+
+The physical models are standard techniques: modal synthesis with partial
+ratios of an ideal free bar, the Karplus-Strong plucked string, and granular
+noise. The idea of serving sound-design knowledge to coding agents owes a debt
+to community skills such as [sfxwright](https://github.com/m4bwav/sfxwright);
+no code or text from them is included here.
 
 ## License
 

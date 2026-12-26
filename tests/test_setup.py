@@ -40,8 +40,10 @@ def test_version_is_consistent():
 
 
 def test_reference_covers_every_topic_and_names_real_fields():
-    for topic in ("workflow", "sfx", "music", "voice", "code"):
+    for topic in ("workflow", "sfx", "cookbook", "music", "voice", "code"):
         assert len(reference.text(topic)) > 300
+    for material in engine.MATERIALS:
+        assert material in reference.ENGINE
     for wave in engine.WAVES:
         assert wave in reference.ENGINE
     for drum in engine.DRUMS:
@@ -103,3 +105,38 @@ def test_free_code_refuses_to_run_without_the_sandbox(monkeypatch):
     monkeypatch.setattr(freecode, "SANDBOX", "/no/such/sandbox-exec")
     with pytest.raises(engine.RecipeError):
         freecode.run_code("def render(sr):\n    return np.ones(10)\n")
+
+
+def _cookbook():
+    import re
+    return [json.loads(b) for b in re.findall(r'^\{"name".*?(?=\n\n|\Z)', reference.COOKBOOK, re.S | re.M)]
+
+
+def test_every_cookbook_recipe_renders_cleanly_and_measures_like_what_it_claims():
+    from sound_workshop import mcp_server
+    recipes = _cookbook()
+    assert len(recipes) >= 10
+    seen = {}
+    for recipe in recipes:
+        analysis = mcp_server._analysis(engine.render(recipe), recipe["kind"] == "loop")
+        assert analysis["warnings"] == [], recipe["name"]
+        seen[recipe["name"]] = analysis
+    low, mid, high = seen["step_gravel"]["bands_low_mid_high"]
+    assert high > 0.3 and seen["step_gravel"]["tonality"] < 0.3      # gritty, not a thump or a beep
+    assert seen["door_slam"]["bands_low_mid_high"][0] > 0.5            # heavy
+    assert seen["glass_clink"]["bands_low_mid_high"][2] > 0.15         # glassy
+    assert seen["rain_roof"]["tonality"] < 0.2 and seen["metal_clang"]["tonality"] > 0.4
+
+
+def test_analysis_tells_a_tone_from_noise_and_flags_faults():
+    from sound_workshop import mcp_server
+    tone = engine.render({"layers": [{"wave": "sine", "freq": 880, "duration": 0.3, "sustain": 1}]})
+    noise = engine.render({"layers": [{"wave": "noise", "duration": 0.3, "sustain": 1}]})
+    assert mcp_server._analysis(tone)["tonality"] > 0.9 and mcp_server._analysis(noise)["tonality"] < 0.1
+    cut = engine.read_wav  # noqa: F841 - keep the import honest
+    import numpy as np
+    abrupt = np.concatenate([np.zeros(100), np.ones(4410) * 0.5])
+    assert any("abrupt" in w for w in mcp_server._analysis(abrupt)["warnings"])
+    assert any("silent" in w for w in mcp_server._analysis(np.ones(4410) * 1e-4)["warnings"])
+    hit = engine.render({"layers": [{"wave": "modal", "material": "wood", "freq": 300, "duration": 1}]})
+    assert mcp_server._analysis(hit)["attack_ms"] < 10

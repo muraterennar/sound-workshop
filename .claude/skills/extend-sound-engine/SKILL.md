@@ -12,7 +12,7 @@ assistant uses it and nothing happens":
 | Place | File | What it is for |
 |---|---|---|
 | Engine | `sound_workshop/engine.py` (speech: `voice.py`) | Turns the field into sound |
-| Reference | `sound_workshop/reference.py` → `ENGINE`, `MUSIC`, `VOICE`, `CODE` | The only description of the format an assistant ever sees; served by the MCP tool `recipe_reference` |
+| Reference | `sound_workshop/reference.py` → `ENGINE`, `MUSIC`, `VOICE`, `CODE`, `COOKBOOK` | The only description of the format an assistant ever sees; served by the MCP tool `recipe_reference`. A new capability also deserves a line in "How to build common sounds" and, if it unlocks a kind of sound, a complete cookbook recipe |
 | Editor | `sound_workshop/app.py` → `LAYER_COLS`, `LINE_COLS`, sliders | Only if a person should tweak it by hand |
 
 `tests/test_setup.py::test_reference_covers_every_topic_and_names_real_fields`
@@ -52,6 +52,25 @@ better, use it there too.
    assistant through MCP for a sound that should use the feature and check the
    recipe it wrote uses it.
 7. **Note it in `CHANGELOG.md`** under "Unreleased".
+
+## Making it sound better, and proving it without ears
+
+Quality work here is measured, because nobody in the loop can listen while
+coding. `mcp_server._analysis` reports attack, energy per band, tonality and
+warnings; `tests/test_setup.py` renders every cookbook recipe and asserts it
+measures like what it claims (gravel is gritty and noisy, a door slam is heavy,
+glass is bright). When you add a model or a recipe:
+
+- render it and read the analysis before writing the reference text — the
+  numbers often show that one layer drowns the others (a sustained sine carries
+  far more energy than sparse grains at the same peak level);
+- add an assertion for the property that makes the sound what it is;
+- then ask the user to listen. Numbers catch faults; only an ear confirms that
+  something sounds good, and the changelog should not claim more than was heard.
+
+Physical-model sources live in `MODELS` and `_MODEL`: each takes
+`(layer, freq, n, rng)` and returns a signal normalised to peak 1, shapes its
+own decay, and jitters slightly with the seed so takes differ.
 
 ## Things that have gone wrong before
 

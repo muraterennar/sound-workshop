@@ -54,21 +54,47 @@ def _lib() -> Library:
     return Library()
 
 
-def _analysis(x: np.ndarray) -> dict:
+def _analysis(x: np.ndarray, loop: bool = False) -> dict:
     """A numeric summary of a sound, for a caller that cannot hear it."""
-    spectrum = np.abs(np.fft.rfft(x))
+    spectrum = np.abs(np.fft.rfft(x)) ** 2
     freqs = np.fft.rfftfreq(len(x), 1.0 / engine.SR)
     total = float(spectrum.sum()) or 1.0
+    magnitude = np.sqrt(spectrum)
+    peak = float(np.max(np.abs(x)))
     rms = float(np.sqrt(np.mean(x ** 2)))
     third = max(1, len(x) // 3)
     parts = [float(np.sqrt(np.mean(x[i * third:(i + 1) * third] ** 2))) for i in range(3)]
+    env = np.abs(x)
+    reach = np.nonzero(env >= 0.9 * peak)[0]
+    # How much spectrum holds 90% of the energy: a tone needs a few Hz, a struck object
+    # a few dozen, noise thousands. Mapped to 1 (pure tone) .. 0 (noise) on a log scale.
+    ranked = np.sort(spectrum)[::-1]
+    lines = int(np.searchsorted(np.cumsum(ranked), 0.9 * total)) + 1
+    occupied_hz = lines * engine.SR / len(x)
+    tonality = 1.0 - float(np.clip(np.log10(max(occupied_hz, 20.0) / 20.0) / np.log10(4000.0 / 20.0), 0.0, 1.0))
+    bands = [float(spectrum[(freqs >= lo) & (freqs < hi)].sum()) / total
+             for lo, hi in ((0, 250), (250, 4000), (4000, engine.SR))]
+    tail = float(np.sqrt(np.mean(x[-max(1, int(0.01 * engine.SR)):] ** 2)))
+    warnings = []
+    if peak >= 0.999:
+        warnings.append("clipping: lower gain or distortion")
+    if not loop and tail > 0.05 * (peak or 1.0):
+        warnings.append("ends abruptly: lengthen duration/ring or add release")
+    if loop and abs(parts[0] - parts[2]) > 0.5 * max(parts):
+        warnings.append("loop is uneven: start and end levels differ, the seam will be heard")
+    if rms < 0.01:
+        warnings.append("nearly silent")
     return {
         "duration_s": round(len(x) / engine.SR, 3),
-        "peak": round(float(np.max(np.abs(x))), 3),
+        "peak": round(peak, 3),
         "rms_db": round(20 * np.log10(max(rms, 1e-9)), 1),
-        "brightness_hz": int(float((freqs * spectrum).sum()) / total),
+        "attack_ms": round(float(reach[0]) / engine.SR * 1000, 1) if len(reach) else 0.0,
+        "brightness_hz": int(float((freqs * magnitude).sum()) / (float(magnitude.sum()) or 1.0)),
         "loudest_hz": int(freqs[int(np.argmax(spectrum))]),
+        "bands_low_mid_high": [round(b, 2) for b in bands],
+        "tonality": round(tonality, 2),
         "level_start_mid_end": [round(p, 3) for p in parts],
+        "warnings": warnings,
     }
 
 
@@ -78,7 +104,8 @@ def _summary(item: dict, audios: list[np.ndarray] | None = None) -> dict:
            "description": item.get("description", ""), "duration_s": item.get("duration", 0),
            "paths": item.get("files", [])}
     if audios:
-        out["analysis"] = _analysis(audios[0])
+        out["analysis"] = _analysis(audios[0], out["kind"] == "loop" or item["type"] == "music"
+                                    and out["kind"] != "one-shot")
     return out
 
 
@@ -103,11 +130,13 @@ def _render(kind_of: str, recipe: dict, takes: int) -> list[np.ndarray]:
 @tool
 def recipe_reference(kind: str = "workflow") -> str:
     """How to design sounds with this server. kind: "workflow" (the working method -
-    read it first), "sfx" (effects and ambience recipes), "music", "voice", or
-    "code" (free-form Python for sounds a recipe cannot express). Read "workflow"
-    and the format you need before your first make_* call of a session."""
+    read it first), "sfx" (effects and ambience recipes, including the physical
+    models that make real-world objects convincing), "cookbook" (complete recipes
+    for doors, footsteps, glass, metal, fire, rain and more, to adapt), "music",
+    "voice", or "code" (free-form Python for sounds a recipe cannot express). Read
+    "workflow" and the format you need before your first make_* call of a session."""
     if kind not in reference.TOPICS:
-        raise ValueError('kind must be "workflow", "sfx", "music", "voice" or "code"')
+        raise ValueError('kind must be "workflow", "sfx", "cookbook", "music", "voice" or "code"')
     return reference.text(kind)
 
 

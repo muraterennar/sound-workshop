@@ -17,8 +17,12 @@ Workshop window. The tools return absolute paths, so never guess where files are
 ## Start here
 
 Call `recipe_reference("workflow")` and the format you need (`"sfx"`, `"music"`,
-`"voice"` or `"code"`) before your first `make_*` call of a session. The server
-is the source of truth for the recipe format; this skill does not repeat it.
+`"voice"` or `"code"`) before your first `make_*` call of a session. For any
+real-world sound — a door, a footstep, glass, metal, fire, rain — also read
+`recipe_reference("cookbook")` and start from the closest complete recipe; the
+physical models there (`modal`, `pluck`, `grains`) are what stop a sound from
+reading as a beep. The server is the source of truth for the recipe format; this
+skill does not repeat it.
 
 If the tools are missing, the server is not connected: tell the user to open the
 Sound Workshop window, go to the **Connect** tab and connect this client. Do not
@@ -28,7 +32,7 @@ silently fall back to a different audio tool.
 
 | Tool | Use it for |
 |---|---|
-| `recipe_reference(kind)` | The working method and the recipe formats |
+| `recipe_reference(kind)` | The working method, the recipe formats and the cookbook |
 | `list_sounds(query, group)` | Search the library — the sound may already exist |
 | `make_sound(recipe, takes, group, request)` | Render an effect, ambience loop or music |
 | `make_voice(title, lines, group, request)` | Speech through the Mac's built-in voices |

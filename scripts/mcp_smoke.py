@@ -43,7 +43,7 @@ async def main() -> int:
                     failures.append(name)
                 return text
 
-            for kind in ("workflow", "sfx", "music", "voice", "code"):
+            for kind in ("workflow", "sfx", "cookbook", "music", "voice", "code"):
                 await call("recipe_reference", {"kind": kind})
             sound = json.loads(await call("make_sound", {"recipe": BLIP, "group": "smoke"}))
             await call("update_sound", {"sound_id": sound["id"], "recipe": {**BLIP, "gain": 0.5}})

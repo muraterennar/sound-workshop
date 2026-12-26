@@ -34,7 +34,10 @@ KIND_LABEL = {"one-shot": N_("one-shot"), "set": N_("set"), "loop": N_("loop")}
 LAYER_COLS = [("wave", N_("Wave")), ("start", N_("Start")), ("duration", N_("Length")),
               ("freq", N_("Frequency")), ("freq_end", N_("End freq.")), ("volume", N_("Level")),
               ("attack", N_("Attack")), ("decay", N_("Decay")), ("sustain", N_("Sustain")),
-              ("release", N_("Release")), ("filter", N_("Filter")), ("cutoff", N_("Cutoff"))]
+              ("release", N_("Release")), ("filter", N_("Filter")), ("cutoff", N_("Cutoff")),
+              ("material", N_("Material")), ("ring", N_("Ring")), ("hardness", N_("Hardness"))]
+LAYER_CHOICES = {"wave": list(engine.WAVES), "filter": ["none", "lowpass", "highpass", "bandpass"],
+                 "material": ["", *engine.MATERIALS]}
 LINE_COLS = [("speaker", N_("Speaker")), ("voice", N_("Voice")), ("text", N_("Text")), ("rate", N_("Rate")),
              ("pitch", N_("Pitch")), ("effect", N_("Effect")), ("pause_after", N_("Pause (s)"))]
 MUSIC_STYLES = {"chiptune": N_("Chiptune (8-bit)"), "ambient": N_("Ambient pad"), "drone": N_("Drone"),
@@ -1003,9 +1006,8 @@ class MainWindow(QMainWindow):
             for i, layer in enumerate(layers):
                 for j, (key, _) in enumerate(LAYER_COLS):
                     v = layer.get(key, "")
-                    if key in ("wave", "filter"):  # a choice, so nobody can type an invalid value
-                        options = list(engine.WAVES) if key == "wave" else ["none", "lowpass", "highpass",
-                                                                             "bandpass"]
+                    if key in LAYER_CHOICES:  # a choice, so nobody can type an invalid value
+                        options = LAYER_CHOICES[key]
                         box = _combo(options, str(v or options[0]).lower())
                         box.currentIndexChanged.connect(
                             lambda _=0, o=layer, k=key, b=box: self._layer_choice(o, k, b.currentData()))
@@ -1019,7 +1021,10 @@ class MainWindow(QMainWindow):
     def _layer_choice(self, layer: dict, key: str, value: str):
         if self.loading or self.recipe is None:
             return
-        layer[key] = value
+        if value == "":
+            layer.pop(key, None)
+        else:
+            layer[key] = value
         self._sync_json()
         self.render_timer.start()
 

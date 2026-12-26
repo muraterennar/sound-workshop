@@ -14,7 +14,7 @@ from .i18n import N_
 # category id -> English label (shown translated); the order is the menu order
 CATEGORIES = {
     "ui": N_("Interface (click, confirm, error)"), "pickup": N_("Pickup / reward"), "jump": N_("Jump / movement"),
-    "hit": N_("Impact / hit"), "laser": N_("Shot / laser"), "explosion": N_("Explosion"), "footstep": N_("Footstep"),
+    "hit": N_("Impact / hit"), "strike": N_("Object strike (wood, metal, glass)"), "laser": N_("Shot / laser"), "explosion": N_("Explosion"), "footstep": N_("Footstep"),
     "door": N_("Door / mechanical"), "machine": N_("Machine / device"), "alarm": N_("Alarm / warning"),
     "ambience": N_("Ambience"),
 }
@@ -90,12 +90,34 @@ def _explosion(rng):
 
 
 def _footstep(rng):
-    return {"name": "footstep", "description": "single footstep, short gritty scuff with a low thump, dry",
+    surface = rng.choice(["gravel", "wood", "stone", "grass"])
+    thump = {"wave": "sine", "freq": _r(rng, 85, 120, 0), "freq_end": 60, "duration": 0.07, "attack": 0.002,
+             "decay": 0.06, "sustain": 0, "release": 0.005, "volume": 0.1}
+    if surface == "gravel":
+        layers = [{"wave": "grains", "freq": _r(rng, 2200, 3000, 0), "spread": 2.2, "density": 420, "grain_ms": 4,
+                   "duration": 0.11, "attack": 0.012, "decay": 0.08, "sustain": 0, "release": 0.01}, thump]
+    elif surface == "grass":
+        layers = [{"wave": "grains", "freq": _r(rng, 3500, 4500, 0), "spread": 1.5, "density": 160, "grain_ms": 12,
+                   "duration": 0.14, "attack": 0.02, "decay": 0.1, "sustain": 0, "release": 0.02}, thump]
+    else:
+        freq = _r(rng, 120, 170, 0) if surface == "wood" else _r(rng, 200, 300, 0)
+        layers = [{"wave": "modal", "material": surface, "freq": freq, "hardness": 0.6, "duration": 0.2},
+                  {"wave": "noise", "duration": 0.03, "decay": 0.025, "sustain": 0, "release": 0.003,
+                   "filter": "bandpass", "cutoff": 900, "resonance": 0.8, "volume": 0.7}]
+    return {"name": f"footstep_{surface}", "description": f"single footstep on {surface}, close, dry",
+            "kind": "set", "gain": 0.85, "layers": layers}
+
+
+def _strike(rng):
+    material = rng.choice(["wood", "metal", "glass"])
+    freq = {"wood": _r(rng, 180, 420, 0), "metal": _r(rng, 300, 900, 0), "glass": _r(rng, 1600, 3000, 0)}[material]
+    return {"name": f"{material}_strike", "description": f"a {material} object struck once, close, small room",
             "kind": "set", "gain": 0.85, "layers": [
-                {"wave": "noise", "duration": _r(rng, 0.06, 0.09), "attack": 0.002, "decay": 0.06, "sustain": 0,
-                 "release": 0.01, "filter": "bandpass", "cutoff": _r(rng, 500, 3200, 0), "resonance": 0.8},
-                {"wave": "sine", "freq": _r(rng, 85, 120, 0), "freq_end": 60, "duration": 0.08, "attack": 0.001,
-                 "decay": 0.07, "sustain": 0, "release": 0.01, "volume": 0.6}]}
+                {"wave": "noise", "duration": 0.012, "decay": 0.01, "sustain": 0, "release": 0.002,
+                 "filter": "highpass", "cutoff": 2500, "volume": 0.5},
+                {"wave": "modal", "material": material, "freq": freq, "hardness": _r(rng, 0.5, 0.9, 2),
+                 "duration": 2.0}],
+            "effects": {"reverb": 0.12, "reverb_size": 0.3}}
 
 
 def _door(rng):
@@ -106,9 +128,11 @@ def _door(rng):
                  "decay": 0.3, "sustain": 0.6, "release": 0.15, "vibrato_rate": 9, "vibrato_depth": 0.6,
                  "filter": "bandpass", "cutoff": 500, "cutoff_end": 1500, "resonance": 4, "volume": 0.6},
                 {"wave": "noise", "start": 0.95, "duration": 0.05, "decay": 0.045, "sustain": 0, "release": 0.004,
-                 "filter": "bandpass", "cutoff": 900, "volume": 0.8},
-                {"wave": "sine", "start": 0.95, "freq": 140, "freq_end": 60, "duration": 0.14, "decay": 0.13,
-                 "sustain": 0, "release": 0.01}],
+                 "filter": "bandpass", "cutoff": 1400, "volume": 0.9},
+                {"wave": "modal", "material": "wood", "start": 0.95, "freq": _r(rng, 100, 135, 0), "ring": 0.2,
+                 "hardness": 0.7, "duration": 0.4},
+                {"wave": "sine", "start": 0.95, "freq": 72, "freq_end": 40, "duration": 0.18, "decay": 0.16,
+                 "sustain": 0, "release": 0.01, "volume": 0.4}],
             "effects": {"reverb": 0.12, "reverb_size": 0.2}}
 
 
@@ -144,12 +168,13 @@ def _ambience(rng):
 
 
 _SFX = {"ui": _ui, "pickup": _pickup, "jump": _jump, "hit": _hit, "laser": _laser, "explosion": _explosion,
-        "footstep": _footstep, "door": _door, "machine": _machine, "alarm": _alarm, "ambience": _ambience}
+        "footstep": _footstep, "strike": _strike, "door": _door, "machine": _machine, "alarm": _alarm, "ambience": _ambience}
 
 
 def _apply_style(recipe: dict, style: str) -> dict:
     fx = recipe.setdefault("effects", {})
     tonal = [l for l in recipe["layers"] if l["wave"] in ("sine", "square", "saw", "triangle")]
+    # physical-model layers keep their material: a style changes the electronics, not the object
     if style == "retro":
         for layer in tonal:
             layer["wave"] = "square"

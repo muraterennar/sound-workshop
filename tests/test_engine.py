@@ -103,3 +103,56 @@ def test_wav_roundtrip(tmp_path):
     x = engine.render(COIN)
     y = engine.read_wav(engine.write_wav(tmp_path / "a" / "coin.wav", x))
     assert len(y) == len(x) and np.max(np.abs(x - y)) < 1e-3
+
+
+def _partials(x, count):
+    spectrum = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+    freqs = np.fft.rfftfreq(len(x), 1 / SR)
+    found = []
+    for _ in range(count):
+        i = int(np.argmax(spectrum))
+        found.append(freqs[i])
+        spectrum[max(0, i - 60):i + 60] = 0
+    return sorted(found)
+
+
+def test_modal_rings_at_the_materials_partials_and_metal_outlasts_wood():
+    metal = engine.render({"layers": [{"wave": "modal", "material": "metal", "freq": 400, "duration": 3}]})
+    wood = engine.render({"layers": [{"wave": "modal", "material": "wood", "freq": 400, "duration": 3}]})
+    low, second = _partials(metal, 2)
+    assert abs(low - 400) < 8 and abs(second / low - 2.76) < 0.05  # inharmonic, like a real bar
+    assert len(metal) > 5 * len(wood)
+    longer = engine.render({"layers": [{"wave": "modal", "material": "wood", "freq": 400, "ring": 1.0,
+                                        "duration": 3}]})
+    assert len(longer) > 3 * len(wood)
+
+
+def test_pluck_is_pitched_and_dies_away():
+    x = engine.render({"layers": [{"wave": "pluck", "freq": 220, "ring": 1.0, "duration": 2}]})
+    spectrum = np.abs(np.fft.rfft(x))
+    peak = np.argmax(spectrum) * SR / len(x)
+    assert min(abs(peak - 220 * k) for k in (1, 2, 3, 4)) < 6  # a harmonic of the string
+    third = len(x) // 3
+    assert np.sqrt(np.mean(x[:third] ** 2)) > 4 * np.sqrt(np.mean(x[-third:] ** 2))
+
+
+def test_grains_get_denser_with_density_and_stay_near_their_frequency():
+    def energy(density):
+        x = engine.render({"layers": [{"wave": "grains", "freq": 3000, "spread": 1, "density": density,
+                                       "grain_ms": 5, "duration": 2, "sustain": 1}]}, seed=1)
+        return np.sqrt(np.mean(x ** 2)), x
+    sparse, _ = energy(10)
+    dense, x = energy(600)
+    assert dense > 2 * sparse
+    spectrum = np.abs(np.fft.rfft(x)) ** 2
+    freqs = np.fft.rfftfreq(len(x), 1 / SR)
+    assert spectrum[(freqs > 1500) & (freqs < 6000)].sum() > 0.8 * spectrum.sum()
+
+
+def test_models_work_as_music_instruments_and_reject_unknown_materials():
+    x = engine.render({"type": "music", "bpm": 120, "tracks": [
+        {"name": "harp", "instrument": {"wave": "pluck", "ring": 1.0}, "notes": "E3:1 G3:1 B3:2"},
+        {"name": "chime", "instrument": {"wave": "modal", "material": "bell"}, "notes": "E5:2 B5:2"}]})
+    assert abs(len(x) / SR - 2.0) < 0.01
+    with pytest.raises(engine.RecipeError):
+        engine.render({"layers": [{"wave": "modal", "material": "cheese", "duration": 1}]})

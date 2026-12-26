@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-26
+
+Better-sounding results from any assistant, at no cost.
+
+- **Physical models.** Three new layer sources: `modal` (a struck object in
+  wood, metal, glass, stone, plastic, bell or drum), `pluck` (a plucked string)
+  and `grains` (a cloud of noise grains for gravel, rain, fire, debris). They
+  also work as music instruments.
+- **Design knowledge served over MCP.** `recipe_reference("sfx")` now teaches the
+  layering and realism rules and how to build some thirty kinds of sound;
+  `recipe_reference("cookbook")` gives twelve complete, measured recipes to adapt.
+  This reaches every assistant, not only those with a skill system.
+- **A better ear for the assistant.** The analysis returned with each sound adds
+  attack time, energy per frequency band, a tone-versus-noise measure and
+  warnings for clipping, silence and cut-off endings.
+- Presets use the new models: footsteps on gravel, wood, stone and grass; a new
+  "Object strike" category; a wooden door latch.
+- The layer table gained Material, Ring and Hardness columns.
+
 ## 0.2.0 — 2026-12-26
 
 The project is now **Sound Workshop** (previously "Ses Atölyesi") and works

@@ -21,7 +21,22 @@ SR = 44100
 MAX_SFX_SECONDS = 60.0
 MAX_MUSIC_SECONDS = 180.0
 NOISES = ("noise", "pink", "brown")
-WAVES = ("sine", "square", "saw", "triangle") + NOISES
+# Physical-model sources: they make their own decay and texture, so they sound
+# far less "synth" than a plain oscillator for struck, plucked and granular things.
+MODELS = ("modal", "pluck", "grains")
+WAVES = ("sine", "square", "saw", "triangle") + NOISES + MODELS
+
+# material -> (partial frequency ratios, ring time of the fundamental in seconds,
+#              how much faster higher partials die, how fast their level falls off)
+MATERIALS = {
+    "wood":    ([1.0, 2.76, 5.40, 8.93], 0.09, 1.6, 1.3),
+    "metal":   ([1.0, 2.76, 5.40, 8.93, 13.34, 18.64], 1.4, 0.5, 0.7),
+    "glass":   ([1.0, 2.32, 4.25, 6.63, 9.38], 0.7, 0.8, 0.8),
+    "stone":   ([1.0, 1.52, 2.11, 3.03, 4.20], 0.045, 1.2, 1.0),
+    "plastic": ([1.0, 2.0, 3.2, 4.9], 0.06, 1.8, 1.4),
+    "bell":    ([0.5, 1.0, 1.19, 1.5, 2.0, 2.51, 3.0, 4.17], 2.2, 0.35, 0.6),
+    "drum":    ([1.0, 1.59, 2.14, 2.30, 2.65, 2.92], 0.25, 1.5, 1.1),
+}
 
 
 class RecipeError(ValueError):
@@ -75,6 +90,74 @@ def _osc(name: str, freq: np.ndarray, rng: np.random.Generator,
     if name == "triangle":
         return 2.0 * np.abs(2.0 * frac - 1.0) - 1.0
     return np.sin(2 * np.pi * phase)
+
+
+def _modal(layer: dict, freq: float, n: int, rng: np.random.Generator) -> np.ndarray:
+    """A struck object: a bank of decaying partials at the material's frequency ratios."""
+    material = str(layer.get("material", "wood")).lower()
+    if material not in MATERIALS:
+        raise RecipeError(tr("Unknown material: {name}. Valid: {valid}", name=repr(material),
+                             valid=", ".join(MATERIALS)))
+    ratios, ring, damping, rolloff = MATERIALS[material]
+    ring = _clamp(_num(layer, "ring", ring), 0.01, 20.0)
+    hardness = _clamp(_num(layer, "hardness", 0.5), 0.0, 1.0)
+    t = np.arange(n) / SR
+    out = np.zeros(n)
+    for i, ratio in enumerate(ratios):
+        f = freq * ratio * (1.0 + rng.uniform(-0.006, 0.006))  # no two objects are identical
+        if f >= SR * 0.45:
+            continue
+        tau = ring / (1.0 + damping * (ratio - ratios[0])) / 6.9  # ring = time to fall 60 dB
+        level = (i + 1.0) ** (-rolloff * (1.6 - 1.2 * hardness))    # a hard strike excites the top
+        out += level * np.exp(-t / tau) * np.sin(2 * np.pi * f * t + rng.uniform(0, 2 * np.pi) * (i > 0))
+    click = int(_clamp(0.004 - 0.003 * hardness, 0.0008, 0.004) * SR)  # the strike itself
+    if 0 < click < n:
+        burst = rng.uniform(-1.0, 1.0, click) * np.linspace(1.0, 0.0, click) ** 2
+        out[:click] += burst * (0.15 + 0.5 * hardness)
+    return out / (np.max(np.abs(out)) or 1.0)
+
+
+def _pluck(layer: dict, freq: float, n: int, rng: np.random.Generator) -> np.ndarray:
+    """A plucked string (Karplus-Strong): a noise burst circulating in a damped delay line."""
+    period = int(_clamp(round(SR / max(freq, 20.0)), 2, SR // 20))
+    ring = _clamp(_num(layer, "ring", 1.2), 0.02, 20.0)
+    hardness = _clamp(_num(layer, "hardness", 0.5), 0.0, 1.0)
+    burst = rng.uniform(-1.0, 1.0, period)
+    burst = apply_filter(np.tile(burst, 2), "lowpass", 600.0 + 9000.0 * hardness)[period:]
+    burst -= burst.mean()
+    x = np.zeros(n)
+    x[:min(period, n)] = burst[:min(period, n)]
+    gain = 0.001 ** (period / (ring * SR))  # per trip round the string, so it has died after `ring`
+    a = np.zeros(period + 2)
+    a[0], a[period], a[period + 1] = 1.0, -gain / 2, -gain / 2  # averaging two samples damps the highs
+    out = signal.lfilter([1.0], a, x)
+    return out / (np.max(np.abs(out)) or 1.0)
+
+
+def _grains(layer: dict, freq: float, n: int, rng: np.random.Generator) -> np.ndarray:
+    """A cloud of tiny noise grains: fire crackle, rain, gravel, fizz, debris."""
+    density = _clamp(_num(layer, "density", 40.0), 0.5, 2000.0)      # grains per second
+    grain = _clamp(_num(layer, "grain_ms", 12.0), 1.0, 200.0) / 1000.0
+    spread = _clamp(_num(layer, "spread", 1.0), 0.0, 4.0)            # octaves around freq
+    m = max(8, int(grain * SR))
+    window = np.hanning(m) ** 2
+    tt = np.arange(m) / SR
+    out = np.zeros(n + m - 1)
+    bands = 7
+    for b in range(bands):  # each band is one convolution, so thousands of grains stay cheap
+        f = _clamp(freq * 2.0 ** (spread * (b / (bands - 1) - 0.5)), 40.0, SR * 0.45)
+        count = rng.poisson(density * n / SR / bands)
+        if count == 0:
+            continue
+        hits = np.zeros(n)
+        np.add.at(hits, rng.integers(0, n, count), rng.uniform(0.2, 1.0, count) ** 2 * rng.choice([-1, 1], count))
+        kernel = window * np.sin(2 * np.pi * f * tt + rng.uniform(0, 2 * np.pi))
+        out += signal.fftconvolve(hits, kernel)
+    out = out[:n]
+    return out / (np.max(np.abs(out)) or 1.0)
+
+
+_MODEL = {"modal": _modal, "pluck": _pluck, "grains": _grains}
 
 
 def _curve(start: float, end: float, n: int) -> np.ndarray:
@@ -187,11 +270,17 @@ def render_layer(layer: dict, rng: np.random.Generator, *, freq: float | None = 
     if vib_depth:
         f = f * 2.0 ** (vib_depth * np.sin(2 * np.pi * _num(layer, "vibrato_rate", 6.0) * t) / 12.0)
 
-    sig = _osc(name, f, rng, _clamp(_num(layer, "duty", 0.5), 0.05, 0.95),
-               _num(layer, "fm_ratio", 0.0), _num(layer, "fm_index", 0.0))
+    if name in MODELS:
+        # These shape themselves, so the envelope only has to stay out of the way.
+        sig = _MODEL[name](layer, base, n, rng)
+        attack, decay, sustain, release = 0.0005, 0.0, 1.0, min(0.03, dur / 4)
+    else:
+        sig = _osc(name, f, rng, _clamp(_num(layer, "duty", 0.5), 0.05, 0.95),
+                   _num(layer, "fm_ratio", 0.0), _num(layer, "fm_index", 0.0))
+        attack, decay, sustain, release = 0.005, 0.1, 0.6, 0.1
 
-    sig = sig * _adsr(n, _num(layer, "attack", 0.005) * ts, _num(layer, "decay", 0.1) * ts,
-                      _num(layer, "sustain", 0.6), _num(layer, "release", 0.1) * ts)
+    sig = sig * _adsr(n, _num(layer, "attack", attack) * ts, _num(layer, "decay", decay) * ts,
+                      _num(layer, "sustain", sustain), _num(layer, "release", release) * ts)
 
     trem = _clamp(_num(layer, "tremolo_depth", 0.0), 0.0, 1.0)
     if trem:
