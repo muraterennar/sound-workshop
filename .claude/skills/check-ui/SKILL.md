@@ -98,6 +98,11 @@ control that only affects the preset must say so in its tooltip.
   discard an edit in progress.
 - Switching language rebuilds the whole window (`main()` in `app.py`), so
   nothing may keep state that only exists in widgets.
+- Anything that starts another program goes through `procs.run`, not
+  `subprocess.run`. Closing the window calls `procs.stop_all()` and then waits
+  for every worker; a thread still running when Qt destroys it aborts the whole
+  program (macOS shows "quit unexpectedly"), and a worker blocked on a child that
+  takes minutes is exactly how that happens.
 - Exceptions inside Qt slots do not exit the app; when testing by script, a
   failed assertion in a timer callback looks like a hang. Run with a watchdog
   `QTimer.singleShot(…, app.quit)`.

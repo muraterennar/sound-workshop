@@ -122,3 +122,27 @@ def test_a_project_request_runs_inside_the_project(tmp_path):
     code = f"import os; open({str(marker)!r}, 'w').write(os.getcwd())"
     runner.run([sys.executable, "-c", code, "{prompt}"], req, box)
     assert os.path.realpath(marker.read_text()) == os.path.realpath(game)
+
+
+def test_closing_stops_a_running_assistant_at_once_and_says_why(tmp_path):
+    import time
+    from sound_workshop import procs
+    procs.reset()
+    box = inbox.Inbox(tmp_path)
+    req = box.claim(box.add("slow")["id"])
+    result = {}
+    worker = threading.Thread(target=lambda: result.update(runner.run(
+        [sys.executable, "-c", "import time; time.sleep(60)", "{prompt}"], req, box)))
+    started = time.time()
+    worker.start()
+    time.sleep(0.8)
+    procs.stop_all()
+    worker.join(10)
+    try:
+        assert not worker.is_alive() and time.time() - started < 8
+        assert result["status"] == inbox.FAILED and "closed" in result["note"]
+        with pytest.raises(OSError):
+            procs.run([sys.executable, "-c", "pass"], 5)          # nothing new starts while closing
+    finally:
+        procs.reset()
+    assert procs.run([sys.executable, "-c", "pass"], 5).returncode == 0

@@ -356,3 +356,26 @@ def test_an_engine_that_acts_gets_the_emotion_and_a_reference_clip_and_is_left_a
     assert int(rate) == 175 and np.allclose(acted, plain)        # we add nothing on top of its performance
     (tmp_path / "actor" / "angry.wav").write_bytes(b"clip")
     assert voice.reference_clip("actor", "angry").endswith("actor/angry.wav")
+
+
+def test_window_closes_cleanly_while_a_job_is_still_running(tmp_path):
+    """Qt aborts the program if a thread is destroyed while running; closing must see workers out."""
+    import subprocess
+    import sys
+    pytest.importorskip("PySide6.QtMultimedia")
+    script = tmp_path / "close.py"
+    script.write_text(
+        "import os, sys, tempfile\n"
+        "os.environ['QT_QPA_PLATFORM'] = 'offscreen'\n"
+        f"sys.path.insert(0, {str(ROOT)!r})\n"
+        "from PySide6.QtCore import QTimer\n"
+        "from PySide6.QtWidgets import QApplication\n"
+        "from sound_workshop import app as A, library, procs, theme\n"
+        "qa = QApplication([]); theme.apply(qa)\n"
+        "win = A.MainWindow(library.Library(tempfile.mkdtemp())); win.show()\n"
+        "job = A.Worker(lambda: procs.run([sys.executable, '-c', 'import time; time.sleep(120)'], 300), win)\n"
+        "win._start(job)\n"
+        "QTimer.singleShot(1500, win.close); QTimer.singleShot(1600, qa.quit)\n"
+        "qa.exec(); print('closed cleanly')\n")
+    done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0 and "closed cleanly" in done.stdout, done.stderr[-400:]

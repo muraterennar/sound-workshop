@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.6.1 — 2026-12-26
+
+- **Quitting no longer crashes.** Closing the window while a job was still
+  running in the background, such as an assistant handling a request, made macOS
+  report that the app quit unexpectedly. The window now stops whatever it
+  started, waits for it, and marks an interrupted request as cancelled.
+- Switching language waits until background jobs have finished.
+
 ## 0.6.0 — 2026-12-26
 
 Scenes that are delivered, not read out.

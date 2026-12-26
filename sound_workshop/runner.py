@@ -12,7 +12,7 @@ import os
 import shlex
 import subprocess
 
-from . import mcp_setup
+from . import mcp_setup, procs
 from .inbox import FAILED, WORKING, Inbox, prompt_for
 from .i18n import tr
 
@@ -43,13 +43,15 @@ def run(template: str | list[str], request: dict, inbox: Inbox, timeout: float =
     command = build_command(template, prompt_for(request))
     folder = request.get("folder") or None  # a project pass runs inside the project
     try:
-        proc = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout,
-                              cwd=folder if folder and os.path.isdir(folder) else None)
+        proc = procs.run(command, timeout, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         cwd=folder if folder and os.path.isdir(folder) else None)
         problem = (proc.stderr or proc.stdout or "").strip()[-300:] if proc.returncode else ""
     except subprocess.TimeoutExpired:
         problem = tr("The assistant did not finish within {n} minutes.", n=int(timeout // 60))
     except OSError as e:
         problem = tr("Could not start the assistant: {error}", error=e)
+    if procs.cancelled():
+        problem = tr("Cancelled: Sound Workshop was closed while the assistant was working.")
     final = inbox.get(request["id"]) or request
     # It ended without calling finish_request - but only fail the request if it is still
     # our claim; if it went stale and someone else took it, their result stands.

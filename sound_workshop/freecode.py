@@ -19,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import procs
 from .engine import SR, RecipeError, _finalize, _trim_tail
 from .i18n import tr
 
@@ -93,9 +94,11 @@ def run_code(code: str, kind: str = "one-shot", gain: float = 0.85, timeout: flo
         log = job / "stderr.log"  # a file, so chatty code cannot fill this process's memory
         try:
             with open(log, "wb") as err:
-                proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=err, timeout=timeout, cwd=job, env=env)
+                proc = procs.run(cmd, timeout, stdout=subprocess.DEVNULL, stderr=err, cwd=job, env=env)
         except subprocess.TimeoutExpired:
             raise RecipeError(tr("The code did not finish in {n} seconds.", n=int(timeout)))
+        except OSError as e:
+            raise RecipeError(tr("The code failed: {error}", error=e))
         out = job / "out.npy"
         if proc.returncode != 0 or not out.is_file() or out.is_symlink():
             with open(log, "rb") as err:

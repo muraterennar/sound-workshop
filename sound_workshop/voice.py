@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 from scipy import signal
 
-from . import engine
+from . import engine, procs
 from .engine import SR
 from .i18n import tr
 
@@ -162,7 +162,7 @@ def say_name(voice: str) -> str:
 
 def _run_speech(cmd: list[str], out: Path, voice: str) -> np.ndarray:
     try:
-        proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=180)
+        proc = procs.run(cmd, 180, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise VoiceError(tr("Speech failed: {error}", error=e)) from e
     if proc.returncode != 0 or not out.is_file() or out.stat().st_size < 100:
@@ -222,7 +222,7 @@ def _speak(text: str, voice: str, rate: float, emotion: str = "neutral", intensi
             cmd += ["-v", say_name(voice)]
         cmd += ["--", text]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            proc = procs.run(cmd, 120, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise VoiceError(tr("Speech failed: {error}", error=e)) from e
         if proc.returncode != 0 or not path.exists():
@@ -400,8 +400,8 @@ def render_story(story: dict) -> tuple[np.ndarray, list[np.ndarray]]:
 def install_piper() -> str:
     """Install the Piper engine into this Python environment. Only when the user asks."""
     try:
-        proc = subprocess.run([sys.executable, "-m", "pip", "install", "piper-tts"], capture_output=True, text=True,
-                              timeout=900)
+        proc = procs.run([sys.executable, "-m", "pip", "install", "piper-tts"], 900, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise VoiceError(tr("Could not install the speech engine: {error}", error=e)) from e
     if proc.returncode != 0:
@@ -430,8 +430,8 @@ def download_voice(name: str) -> str:
         raise VoiceError(tr("That is not a voice name: {name}", name=name))
     VOICES_DIR.mkdir(parents=True, exist_ok=True)
     try:
-        proc = subprocess.run([sys.executable, "-m", f"{PIPER}.download_voices", "--data-dir", str(VOICES_DIR), name],
-                              capture_output=True, text=True, timeout=900)
+        proc = procs.run([sys.executable, "-m", f"{PIPER}.download_voices", "--data-dir", str(VOICES_DIR), name],
+                         900, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise VoiceError(tr("Could not download the voice: {error}", error=e)) from e
     if proc.returncode != 0 or not (VOICES_DIR / f"{name}.onnx").is_file():

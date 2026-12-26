@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from . import __version__, engine, freecode, i18n, inbox, mcp_setup, presets, runner, theme, voice
+from . import __version__, engine, freecode, i18n, inbox, mcp_setup, presets, procs, runner, theme, voice
 from .i18n import N_, tr
 from .library import Library
 
@@ -376,7 +376,7 @@ class MainWindow(QMainWindow):
         code = self.language_box.currentData()
         if code == i18n.language():
             return
-        if self.busy or self.rendering:
+        if self.busy or self.rendering or self.workers:  # rebuilding the window would cut a running job short
             self.language_box.blockSignals(True)
             self.language_box.setCurrentIndex(self.language_box.findData(i18n.language()))
             self.language_box.blockSignals(False)
@@ -1568,10 +1568,19 @@ class MainWindow(QMainWindow):
         self._refresh_library()
 
     def closeEvent(self, event):
+        """Leave nothing running. A worker may be waiting on a child that takes minutes (an
+        assistant handling a request); a thread still running when Qt destroys it aborts the
+        whole program, so the children are stopped first and every worker is seen out."""
         self.watch.stop()
+        self.render_timer.stop()
         self.effect.stop()
+        if self.workers:
+            procs.stop_all()
         for w in list(self.workers):
-            w.wait(3000)
+            if not w.wait(8000):
+                w.terminate()  # last resort for work that will not let go
+                w.wait(2000)
+        self.workers.clear()
         super().closeEvent(event)
 
 
@@ -1594,6 +1603,8 @@ def main() -> int:
         windows.append(win)
 
     def switch_language(code: str):
+        if windows[-1].workers:
+            return
         # The interface is rebuilt in the new language; sounds live in the library, so nothing is lost.
         old = windows.pop()
         settings.setValue("language", code)
