@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Tests and the MCP smoke check run on GitHub Actions for every push and pull request.
+
 ## 0.3.4 — 2026-12-26
 
 - **Sounds survive a move.** A library whose folder was renamed, moved or copied

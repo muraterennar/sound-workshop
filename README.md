@@ -2,6 +2,8 @@
 
 # Sound Workshop
 
+[![Tests](https://github.com/muraterennar/sound-workshop/actions/workflows/tests.yml/badge.svg)](https://github.com/muraterennar/sound-workshop/actions/workflows/tests.yml)
+
 **Languages:** **English** · [Türkçe](README.tr.md) · [Deutsch](README.de.md)
 
 A macOS workshop for game audio, driven by the AI assistant of your choice.
