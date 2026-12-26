@@ -6,10 +6,11 @@ colour, and it is the same on the library row, the chip and the trace.
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QElapsedTimer, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPalette, QPen
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QStyle, QStyledItemDelegate, QWidget
 
 from . import engine, i18n
@@ -57,6 +58,7 @@ QLabel#sub {{ font-weight: 600; }}
 QLabel#muted, QLabel#skill {{ color: {MUTED}; font-size: 12px; }}
 QLabel#skillMissing {{ color: {WARN}; font-size: 12px; }}
 QLabel#chip {{ font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 9px; }}
+QLabel#brand {{ font-family: "{HEAD_FONT}"; font-size: 17px; font-weight: 600; }}
 QLabel#value {{ font-family: "{NUM_FONT}"; font-size: 13px; color: {MUTED}; }}
 QLabel#emptyTitle {{ font-family: "{HEAD_FONT}"; font-size: 26px; font-weight: 600; }}
 
@@ -134,6 +136,44 @@ QScrollArea {{ border: none; }}
 """
 
 
+ICON_SIZES = (16, 32, 48, 64, 128, 256, 512, 1024)
+
+
+def app_icon() -> QIcon:
+    """The app icon at every size the OS may ask for (title bar, taskbar, dock, switcher).
+
+    The PNGs are built from assets/logo.svg by scripts/make_icons.py.
+    """
+    icon = QIcon()
+    for size in ICON_SIZES:
+        path = ASSETS / f"icon-{size}.png"
+        if path.is_file():
+            icon.addFile(str(path), QSize(size, size))
+    return icon
+
+
+def logo_pixmap(size: int, ratio: float = 2.0) -> QPixmap:
+    """The logo for use inside the window, sharp on high-density screens."""
+    pixmap = app_icon().pixmap(QSize(int(size * ratio), int(size * ratio)))
+    pixmap.setDevicePixelRatio(ratio)
+    return pixmap
+
+
+def identify_process() -> None:
+    """Tell the OS this is Sound Workshop, not "Python", before any window exists.
+
+    Windows groups taskbar buttons by an application id and shows the icon of the
+    program that owns it; without our own id the window would sit under Python's
+    icon. macOS takes the dock icon from QApplication.setWindowIcon, set in apply().
+    """
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("sound-workshop.app")
+        except (AttributeError, OSError):
+            pass
+
+
 def apply(app: QApplication) -> None:
     """Fusion plus our own palette, so it looks the same when the OS is in dark mode."""
     app.setStyle("Fusion")
@@ -147,6 +187,7 @@ def apply(app: QApplication) -> None:
     app.setPalette(pal)
     app.setFont(QFont(UI_FONT, 13))
     app.setStyleSheet(_style())
+    app.setWindowIcon(app_icon())  # title bar and taskbar on Windows and Linux, the dock on macOS
 
 
 def chip_style(kind_of: str) -> str:

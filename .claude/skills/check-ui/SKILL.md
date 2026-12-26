@@ -44,6 +44,18 @@ with one dark measurement screen in it.
 - Style through object names in the stylesheet (`primary`, `muted`, `sub`,
   `section`, `chip`, `code`, `link`, `example`), not per-widget `setStyleSheet`.
 
+## The logo and app icon
+
+The mark is `sound_workshop/assets/logo.svg`: a dark rounded tile (the app's own
+screen) with one orange envelope, a sharp attack and a long decay. It is the only
+file to edit. After changing it, run `.venv/bin/python scripts/make_icons.py`,
+which rebuilds the PNG sizes, `icon.ico` and `icon.icns`, and copy it to
+`docs/logo.svg` for the READMEs. `theme.app_icon()` loads the PNGs;
+`theme.apply()` sets it on the application (title bar and taskbar on Windows and
+Linux, the dock on macOS) and `theme.identify_process()` gives Windows an
+application id so the taskbar does not file the window under Python. Keep the
+mark legible at 16 px: nothing thinner than about 8% of the box.
+
 ## Wording
 
 Every string goes through `tr()`; see `add-translation`. Write plainly and to

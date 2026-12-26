@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" alt="" width="72" height="72" align="right">
+
 # Sound Workshop (Klangwerkstatt)
 
 **Sprachen:** [English](README.md) · [Türkçe](README.tr.md) · **Deutsch**

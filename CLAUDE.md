@@ -13,6 +13,7 @@ and the same library (`library/`, not in git).
     .venv/bin/python scripts/mcp_smoke.py      # every MCP tool through a real client
     .venv/bin/python scripts/ui_snapshot.py    # screenshots of the window
     .venv/bin/python scripts/i18n_keys.py      # translation coverage (--update adds keys)
+    .venv/bin/python scripts/make_icons.py     # rebuild app icons from assets/logo.svg
 
 ## Rules
 

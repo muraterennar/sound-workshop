@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" alt="" width="72" height="72" align="right">
+
 # Sound Workshop
 
 **Languages:** **English** · [Türkçe](README.tr.md) · [Deutsch](README.de.md)
@@ -182,6 +184,7 @@ human scream; for those you still want recorded or AI-generated audio.
 .venv/bin/python scripts/mcp_smoke.py      # every MCP tool through a real client
 .venv/bin/python scripts/ui_snapshot.py    # screenshots of every state (add: <folder> tr)
 .venv/bin/python scripts/i18n_keys.py      # translation coverage
+.venv/bin/python scripts/make_icons.py     # rebuild the app icons from assets/logo.svg
 ```
 
 | Path | Contents |

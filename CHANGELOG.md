@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.3.2 — 2026-12-26
+
+- **A logo and an app icon.** The mark is one envelope on the dark screen: a sharp
+  attack and a long decay, the shape every struck sound has in time. The window,
+  the macOS dock and the Windows taskbar now show it instead of Python's icon,
+  and the window carries it next to the name.
+- Icon files for every platform (`.png` sizes, `.ico`, `.icns`) are built from
+  `sound_workshop/assets/logo.svg` by `scripts/make_icons.py`.
+- The Turkish and German READMEs are complete and all three link to each other.
+
 ## 0.3.1 — 2026-12-26
 
 Fixes from a code review and a security review of 0.3.0.

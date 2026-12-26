@@ -107,6 +107,7 @@ class MainWindow(QMainWindow):
     def __init__(self, library: Library | None = None):
         super().__init__()
         self.setWindowTitle(f"{tr('Sound Workshop')} {__version__}")
+        self.setWindowIcon(theme.app_icon())
         self.resize(1400, 860)
         self.lib = library or Library()
         self.inbox = inbox.Inbox(self.lib.root)
@@ -245,8 +246,18 @@ class MainWindow(QMainWindow):
         self.status.setMinimumHeight(36)
         self.status.setAlignment(Qt.AlignTop | Qt.AlignLeft)
 
+        logo = QLabel()
+        logo.setPixmap(theme.logo_pixmap(24))
+        brand = QHBoxLayout()
+        brand.setSpacing(8)
+        brand.addWidget(logo)
+        brand.addWidget(_label(tr("Sound Workshop"), "brand"))
+        brand.addStretch(1)
+        brand.addWidget(_label(__version__, "muted"))
+
         panel = QWidget()
         lay = QVBoxLayout(panel)
+        lay.addLayout(brand)
         lay.addWidget(tabs, 1)
         lay.addWidget(self.progress)
         lay.addWidget(self.status)
@@ -1339,10 +1350,12 @@ class MainWindow(QMainWindow):
 
 
 def main() -> int:
+    theme.identify_process()
     app = QApplication(sys.argv)
     settings = QSettings(*SETTINGS)
     i18n.set_language(i18n.initial_language(settings.value("language", None)))
     app.setApplicationName("Sound Workshop")
+    app.setApplicationDisplayName("Sound Workshop")
     theme.apply(app)
     windows: list[MainWindow] = []
 

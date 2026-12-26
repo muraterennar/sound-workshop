@@ -171,3 +171,27 @@ def test_mcp_tools_turn_bad_shapes_into_readable_errors_and_limit_destinations(t
             mcp_server.export_sounds([made["id"]], dest)
     out = mcp_server.export_sounds([made["id"]], str(tmp_path / "game_audio"))
     assert out["files"] == ["blip.wav"]
+
+
+def test_app_icon_files_exist_in_every_format_and_match_the_logo(tmp_path):
+    import os
+    import struct
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from sound_workshop import theme
+    app = QApplication.instance() or QApplication([])
+    assets = theme.ASSETS
+    assert (assets / "logo.svg").is_file() and (assets / "icon.icns").stat().st_size > 10_000
+    for size in theme.ICON_SIZES:
+        assert (assets / f"icon-{size}.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    reserved, kind, count = struct.unpack("<HHH", (assets / "icon.ico").read_bytes()[:6])
+    assert (reserved, kind) == (0, 1) and count >= 5          # a real multi-size Windows icon
+    icon = theme.app_icon()
+    assert not icon.isNull() and {s.width() for s in icon.availableSizes()} >= {16, 32, 256}
+    # the PNGs really are this logo: the corner is transparent, the middle is the dark tile
+    image = icon.pixmap(256, 256).toImage()
+    assert image.pixelColor(2, 2).alpha() == 0
+    assert image.pixelColor(200, 60).name() == theme.SCREEN.lower()
+    theme.apply(app)
+    assert not app.windowIcon().isNull()
+    theme.identify_process()  # must be harmless on every platform

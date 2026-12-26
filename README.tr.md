@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" alt="" width="72" height="72" align="right">
+
 # Sound Workshop (Ses Atölyesi)
 
 **Diller:** [English](README.md) · **Türkçe** · [Deutsch](README.de.md)

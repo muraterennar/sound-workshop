@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>The shape of a hit</title>
+  <desc>One solid envelope on the screen: a sharp attack and a long decay, the shape every struck sound has in time.</desc>
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="#16262A"/>
+  <path d="M48 184L84 72C100 136 140 172 208 184Z" fill="#FF8A5C" stroke="#FF8A5C" stroke-width="16" stroke-linejoin="round"/>
+</svg>

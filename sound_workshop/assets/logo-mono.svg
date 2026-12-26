@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>The shape of a hit (one colour)</title>
+  <desc>Single-colour version: the envelope is cut out of the tile, for stamps, engraving and monochrome contexts.</desc>
+  <path fill-rule="evenodd" fill="#16262A" d="M68 16H188A52 52 0 0 1 240 68V188A52 52 0 0 1 188 240H68A52 52 0 0 1 16 188V68A52 52 0 0 1 68 16ZM45 192L81 64Q88 56 92 70C106 132 144 166 209 176Q216 180 208 192Z"/>
+</svg>
