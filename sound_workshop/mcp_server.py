@@ -1,8 +1,8 @@
-"""Ses Atölyesi MCP sunucusu: motoru ve kütüphaneyi başka Claude oturumlarına açar.
+"""The Sound Workshop MCP server: opens the engine and the library to MCP clients.
 
-Masaüstü uygulamasında tarifi `claude -p` yazar; burada tarifi, sunucuya bağlanan
-oturumdaki Claude kendisi yazar ve bu araçlarla sese çevirir. Kütüphane ortaktır:
-buradan üretilen ses uygulamada da görünür.
+In the desktop app a headless Claude writes the recipe; here the model on the
+other end of the connection writes it and renders it with these tools. The
+library is shared, so a sound made here shows up in the app too.
 """
 from __future__ import annotations
 
@@ -17,23 +17,27 @@ import functools
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import __version__, engine, freecode, prompts, voice
+from . import __version__, engine, freecode, reference, voice
+from .inbox import Inbox, prompt_for
 from .library import Library
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTRUCTIONS = """\
-Ses Atölyesi makes game audio locally with a small synth engine: sound effects,
-loops, simple music, and speech through the Mac's built-in voices. You design the
-sound as a JSON recipe and these tools render it to WAV files in a shared library.
-Call `recipe_reference` once per session before writing your first recipe. You
-cannot hear the result: read the returned analysis, and use `play_sound` so the
-user can listen. Load the `ses-atolyesi` skill for the workflow.
+Sound Workshop makes game audio locally with a small synth engine: sound effects,
+ambience loops, simple music, and speech through the Mac's built-in voices. No AI
+audio model is involved, so results are instant and sound synthesized.
+
+You are the sound designer: write a JSON recipe and these tools render it to WAV
+files in a shared library that the user also sees in the Sound Workshop window.
+Before your first make_* call, read recipe_reference("workflow") and the format
+you need ("sfx", "music", "voice" or "code"). You cannot hear the result: check
+the returned analysis, then use play_sound so the user can listen.
 """
-server = MCPServer("ses-atolyesi", instructions=INSTRUCTIONS, version=__version__)
+server = MCPServer("sound-workshop", instructions=INSTRUCTIONS, version=__version__)
 
 
 def tool(fn):
-    """Aracı kaydeder; beklenen hataların iletisini çağıran Claude'a ulaştırır."""
+    """Register a tool and pass the message of expected errors on to the caller."""
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
         try:
@@ -51,7 +55,7 @@ def _lib() -> Library:
 
 
 def _analysis(x: np.ndarray) -> dict:
-    """Dinleyemeyen biri için sesin sayısal özeti."""
+    """A numeric summary of a sound, for a caller that cannot hear it."""
     spectrum = np.abs(np.fft.rfft(x))
     freqs = np.fft.rfftfreq(len(x), 1.0 / engine.SR)
     total = float(spectrum.sum()) or 1.0
@@ -97,16 +101,14 @@ def _render(kind_of: str, recipe: dict, takes: int) -> list[np.ndarray]:
 
 
 @tool
-def recipe_reference(kind: str = "sfx") -> str:
-    """How to write a recipe. kind: "sfx" (effects, ambience), "music", "voice" or
-    "code" (free-form Python for sounds the recipe format cannot express).
-    Read the one you need before your first make_* call of a session."""
-    parts = {"sfx": [prompts.ENGINE_REFERENCE],
-             "music": [prompts.ENGINE_REFERENCE, prompts.MUSIC_REFERENCE],
-             "voice": [prompts.VOICE_REFERENCE], "code": [prompts.CODE_REFERENCE]}
-    if kind not in parts:
-        raise ValueError('kind must be "sfx", "music", "voice" or "code"')
-    return "\n\n".join(parts[kind])
+def recipe_reference(kind: str = "workflow") -> str:
+    """How to design sounds with this server. kind: "workflow" (the working method -
+    read it first), "sfx" (effects and ambience recipes), "music", "voice", or
+    "code" (free-form Python for sounds a recipe cannot express). Read "workflow"
+    and the format you need before your first make_* call of a session."""
+    if kind not in reference.TOPICS:
+        raise ValueError('kind must be "workflow", "sfx", "music", "voice" or "code"')
+    return reference.text(kind)
 
 
 @tool
@@ -144,8 +146,8 @@ def make_voice(title: str, lines: list[dict[str, Any]], group: str = "", request
 def make_sound_from_code(name: str, description: str, code: str, kind: str = "one-shot",
                          group: str = "", request: str = "") -> dict:
     """Render a sound from Python when a recipe is not enough. `code` must define
-    render(sr) -> mono numpy array; see recipe_reference("code"). Runs sandboxed
-    with no network and no file access."""
+    render(sr) -> mono numpy array; see recipe_reference("code"). The code runs in
+    a sandbox: no network, no other programs, no files except its own scratch folder."""
     recipe = {"name": name, "description": description, "kind": kind, "code": code}
     audios = _render("code", recipe, 1)
     return _summary(_lib().add("code", recipe, audios, request=request, group=group), audios)
@@ -217,13 +219,18 @@ def stop_playback() -> str:
 def export_sounds(sound_ids: list[str], destination: str, format: str = "wav") -> dict:
     """Copy sounds into a game project folder and write/merge manifest.json
     ({name: {files, kind, gain}}). format: wav (Unity, Unreal), ogg (Godot, web)
-    or mp3. Files are named after each sound's name; existing files with the same
-    name are overwritten."""
+    or mp3. `destination` must be an absolute path to a folder inside the user's
+    project (it is created if its parent exists). Files are named after each
+    sound; a file already there is replaced only if an earlier export made it."""
     if format not in ("wav", "ogg", "mp3"):
         raise ValueError('format must be "wav", "ogg" or "mp3"')
     dest = Path(destination).expanduser()
     if not dest.is_absolute():
         raise ValueError("destination must be an absolute path")
+    dest = dest.resolve()
+    if dest in (Path("/"), Path.home().resolve()) or not dest.parent.is_dir() or len(dest.parts) < 4:
+        raise ValueError("destination must be a folder inside a project (for example <project>/assets/sfx) "
+                         "whose parent folder exists; ask the user where their game keeps audio")
     items = [_find(i) for i in sound_ids]
     manifest = _lib().export(items, dest, format)
     return {"destination": str(dest), "manifest": str(manifest),
@@ -238,11 +245,46 @@ def delete_sound(sound_id: str) -> str:
     return f"Deleted {item['name']}"
 
 
+def _request_view(req: dict) -> dict:
+    return {"request_id": req["id"], "text": req["text"], "kind": req.get("kind", ""),
+            "language": req.get("language", "English"), "change_sound_id": req.get("sound_id", ""),
+            "status": req["status"], "instructions": prompt_for(req)}
+
+
+@tool
+def wait_for_request(timeout_s: float = 50.0) -> dict:
+    """Wait for the user to send a request from the Sound Workshop window, then
+    return it. Use this when the user asks you to "listen" or to "handle my Sound
+    Workshop requests": call it, do what the returned `instructions` say, call
+    finish_request, and call it again. Returns {"status": "none"} when nothing
+    arrived within timeout_s (at most 55) - call again to keep listening, and
+    stop when the user tells you to."""
+    req = Inbox().wait(max(0.0, min(55.0, timeout_s)))
+    return _request_view(req) if req else {"status": "none"}
+
+
+@tool
+def list_requests() -> list[dict]:
+    """Requests the user typed in the Sound Workshop window that nobody has
+    handled yet. Use wait_for_request to take one."""
+    return [_request_view(r) for r in Inbox().all() if r["status"] == "pending"]
+
+
+@tool
+def finish_request(request_id: str, sound_ids: list[str] | None = None, note: str = "",
+                   failed: bool = False) -> str:
+    """Tell the Sound Workshop window that a request is handled. sound_ids: the
+    sounds you made or changed. note: one sentence for the user, in their
+    language. failed=true with a reason in note if you could not do it."""
+    Inbox().finish(request_id, sound_ids, note, failed)
+    return "Recorded"
+
+
 @tool
 def open_app() -> str:
-    """Open the Ses Atölyesi desktop window, where the user can browse the library,
+    """Open the Sound Workshop desktop window, where the user can browse the library,
     listen, and tweak sounds with sliders."""
-    subprocess.Popen([sys.executable, "-m", "ses_atolyesi"], cwd=ROOT, stdout=subprocess.DEVNULL,
+    subprocess.Popen([sys.executable, "-m", "sound_workshop"], cwd=ROOT, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
     return "Opened"
 

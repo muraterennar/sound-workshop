@@ -1,7 +1,7 @@
 [project]
-name = "ses-atolyesi"
-version = "0.1.0"
-description = "Oyun sesi atölyesi: efekt, müzik ve seslendirmeyi Claude tasarlar, yerel bir sentez motoru üretir."
+name = "sound-workshop"
+version = "0.2.0"
+description = "Game-audio workshop driven through MCP: an AI assistant designs sounds as recipes, a local synth engine renders them."
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Murat Eren Nar" }]
@@ -18,21 +18,21 @@ classifiers = [
 dev = ["pytest>=8"]
 
 [project.scripts]
-ses-atolyesi = "ses_atolyesi.app:main"
-ses-atolyesi-mcp = "ses_atolyesi.mcp_server:main"
+sound-workshop = "sound_workshop.app:main"
+sound-workshop-mcp = "sound_workshop.mcp_server:main"
 
 [project.urls]
-Repository = "https://github.com/muraterennar/ses-atolyesi"
+Repository = "https://github.com/muraterennar/sound-workshop"
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["ses_atolyesi"]
+packages = ["sound_workshop"]
 
 [tool.setuptools.package-data]
-ses_atolyesi = ["assets/*.svg"]
+sound_workshop = ["assets/*.svg", "locales/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

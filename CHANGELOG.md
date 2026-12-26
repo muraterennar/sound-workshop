@@ -1,20 +1,42 @@
-# Değişiklikler
+# Changelog
 
 ## Unreleased
 
+## 0.2.0 — 2026-12-26
+
+The project is now **Sound Workshop** (previously "Ses Atölyesi") and works
+with any AI assistant. This release changes names and removes a dependency, so
+read the first three points if you used 0.1.0.
+
+- **Renamed.** Repository and MCP server are `sound-workshop`, the package is
+  `sound_workshop`, the library variable is `SOUND_WORKSHOP_LIBRARY`. Reconnect
+  your assistant from the Connect tab; your sounds in `library/` are untouched.
+- **Any assistant, through MCP.** The window no longer calls Claude itself.
+  Sounds described in words are designed by whichever MCP client you connect;
+  Claude Code is optional.
+- **English is the source language**, with Turkish and German translations and a
+  language selector. The interface follows the system language on first start.
+- **Ask from the window.** Requests typed in the Ask tab are picked up by a
+  listening assistant (`wait_for_request`, `finish_request`) or handed to a
+  command-line assistant you choose.
+- **Presets.** Effects, music and speech can be generated on the Mac with no AI.
+- The working method is served by the MCP server (`recipe_reference("workflow")`),
+  so assistants without a skill system get it too.
+- Sounds changed by an assistant reload in the open window.
+
 ## 0.1.0 — 2026-12-26
 
-İlk sürüm.
+First release.
 
-- Masaüstü uygulaması: efekt, müzik, seslendirme ve proje ses geçişi istekleri
-  Claude'a gönderilir; dönen tarif yerel motorda sese çevrilir ve uygulamada dinlenir.
-- Ses motoru: katmanlı sentez (yedi dalga türü, zarf, filtre, FM, arpej, vibrato),
-  efektler (yankı, gecikme, bozulma, bit ezme), dikişsiz döngü, notalı müzik ve
-  davul desenleri.
-- Seslendirme: macOS sesleriyle replik okuma, perde ve karakter efektleri.
-- Serbest mod: Claude'un yazdığı ses kodu ağ erişimi olmayan bir kum havuzunda çalışır.
-- Düzenleme: perde, uzunluk, seviye ve yankı kaydırıcıları, katman tablosu, tarif
-  düzenleyici, yeni çekim ekleme, Claude'a düzelttirme.
-- Kütüphane: arama, oyun klasörüne WAV / OGG / MP3 aktarımı ve `manifest.json`.
-- MCP sunucusu (13 araç) ve `ses-atolyesi` skill'i: başka Claude oturumlarından
-  ses üretme; uygulamadaki MCP sekmesinden tek tıkla bağlama.
+- Desktop app: requests for effects, music, speech and a project sound pass were
+  sent to Claude; the returned recipe was rendered locally and played in the app.
+- Synth engine: layered synthesis (seven waveforms, envelope, filter, FM,
+  arpeggio, vibrato), effects (reverb, delay, distortion, bitcrush), seamless
+  loops, note-based music and drum patterns.
+- Speech with macOS voices, pitch and character effects.
+- Free mode: model-written sound code runs in a sandbox without network access.
+- Editing: pitch, length, level and reverb sliders, layer table, recipe editor,
+  extra takes.
+- Library with search and export to a game folder as WAV / OGG / MP3 with
+  `manifest.json`.
+- MCP server (13 tools) and a Claude Code skill.

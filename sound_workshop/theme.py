@@ -1,8 +1,8 @@
-"""Görünüm: açık renkli bir cihaz ön paneli, ortasında koyu bir ölçüm ekranı.
+"""Look: a light instrument faceplate with one dark measurement screen in it.
 
-Tek cesur öğe ekrandır (dalga formu, zaman cetveli, çalma çizgisi); geri kalan
-her şey sessiz ve düzdür. Renk bilgi taşır: her ses türünün kendi rengi vardır
-ve o renk kütüphanede, etikette ve ekrandaki izde aynıdır.
+The screen (waveform, time ruler, playhead) is the only bold element; everything
+around it is flat and quiet. Colour carries meaning: each sound type has one
+colour, and it is the same on the library row, the chip and the trace.
 """
 from __future__ import annotations
 
@@ -12,20 +12,21 @@ from PySide6.QtCore import QElapsedTimer, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPalette, QPen
 from PySide6.QtWidgets import QApplication, QStyle, QStyledItemDelegate, QWidget
 
-from . import engine
+from . import engine, i18n
+from .i18n import tr
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 
-FACE = "#E3E5E0"      # ön panel
-PANEL = "#F4F5F1"     # yükseltilmiş yüzey, giriş alanları
-LINE = "#C5C9C2"      # ince çizgi
-INK = "#1D2326"       # yazı, ana düğme
-MUTED = "#5E676A"     # ikincil yazı
-SCREEN = "#16262A"    # ölçüm ekranı
+FACE = "#E3E5E0"      # faceplate
+PANEL = "#F4F5F1"     # raised surfaces, inputs
+LINE = "#C5C9C2"      # hairlines
+INK = "#1D2326"       # text, primary button
+MUTED = "#5E676A"     # secondary text
+SCREEN = "#16262A"    # the screen
 GRID = "#2A3F44"
 OK, WARN, BAD = "#167A54", "#9A5B00", "#B3261E"
 
-# tür -> (açık zeminde renk, ekranda iz rengi)
+# type -> (colour on the light face, trace colour on the screen)
 TYPE_COLOR = {
     "sfx": ("#D9482B", "#FF8A5C"),
     "music": ("#2F6FDE", "#7DB0FF"),
@@ -134,7 +135,7 @@ QScrollArea {{ border: none; }}
 
 
 def apply(app: QApplication) -> None:
-    """Sistem koyu kipte olsa da aynı görünsün diye Fusion + kendi paletimiz."""
+    """Fusion plus our own palette, so it looks the same when the OS is in dark mode."""
     app.setStyle("Fusion")
     pal = QPalette()
     for role, color in [(QPalette.Window, FACE), (QPalette.Base, PANEL), (QPalette.AlternateBase, FACE),
@@ -154,7 +155,7 @@ def chip_style(kind_of: str) -> str:
 
 
 class Screen(QWidget):
-    """Ölçüm ekranı: dalga formu, zaman cetveli ve çalma çizgisi. Tıklayınca çalar."""
+    """The screen: waveform, time ruler and playhead. Clicking it plays."""
     clicked = Signal()
 
     def __init__(self):
@@ -162,11 +163,11 @@ class Screen(QWidget):
         self.setMinimumHeight(170)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Çalmak ya da durdurmak için tıkla (ya da Boşluk)")
+        self.setToolTip(tr("Click to play or stop (or press Space)"))
         self.audio = None
         self.color = QColor("#E3E5E0")
         self.left = self.right = ""
-        self.message = "Henüz ses yok"
+        self.message = tr("No audio yet")
         self._peaks = None
         self._play_ms = 0.0
         self._loop = False
@@ -238,7 +239,7 @@ class Screen(QWidget):
             p.drawLine(int(x), top, int(x), top + h)
             p.setPen(QColor("#6F868B"))
             p.drawText(QRectF(x - 30, top + h + 4, 60, 16), Qt.AlignHCenter | Qt.AlignTop,
-                       f"{t:g}".replace(".", ","))
+                       f"{t:g}" if i18n.language() == "en" else f"{t:g}".replace(".", ","))
             t += step
         p.setPen(QPen(QColor(GRID), 1))
         p.drawLine(pad, int(mid), pad + w, int(mid))
@@ -265,7 +266,7 @@ class Screen(QWidget):
 
 
 class SoundDelegate(QStyledItemDelegate):
-    """Kütüphane satırı: tür rengi şeridi, ad, süre; altında tür ve çekim bilgisi."""
+    """A library row: type colour bar, name, length; type and takes underneath."""
     HEIGHT = 54
 
     def __init__(self, type_label, kind_label, parent=None):
@@ -296,7 +297,7 @@ class SoundDelegate(QStyledItemDelegate):
 
         fg, soft = (QColor(PANEL), QColor("#AEB9B9")) if selected else (QColor(INK), QColor(MUTED))
         x, right = r.left() + 20, r.right() - 10
-        dur = f"{item.get('duration', 0):.2f}".replace(".", ",") + " sn"
+        dur = i18n.seconds(item.get("duration", 0))
         num = QFont(NUM_FONT)
         num.setPixelSize(13)
         p.setFont(num)
@@ -313,13 +314,13 @@ class SoundDelegate(QStyledItemDelegate):
         p.drawText(QRectF(x, r.top() + 7, space, 18), Qt.AlignLeft | Qt.AlignVCenter,
                    p.fontMetrics().elidedText(str(item.get("name", "")), Qt.ElideRight, int(space)))
 
-        bits = [self.type_label.get(kind_of, kind_of)]
+        bits = [tr(self.type_label.get(kind_of, kind_of))]
         kind = self.kind_label.get(str((item.get("recipe") or {}).get("kind", "")), "")
         if kind:
-            bits.append(kind)
+            bits.append(tr(kind))
         takes = len(item.get("files") or [])
         if takes > 1:
-            bits.append(f"{takes} çekim")
+            bits.append(tr("{n} takes", n=takes))
         small = QFont(UI_FONT)
         small.setPixelSize(12)
         p.setFont(small)

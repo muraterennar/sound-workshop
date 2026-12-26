@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from ses_atolyesi import engine
-from ses_atolyesi.engine import SR
+from sound_workshop import engine
+from sound_workshop.engine import SR
 
 COIN = {
     "name": "coin", "kind": "one-shot",
@@ -24,7 +24,7 @@ MUSIC = {
 
 def test_sfx_has_expected_length_and_level():
     x = engine.render(COIN)
-    assert 0.3 < len(x) / SR <= 0.37  # sessiz kuyruk kırpılır
+    assert 0.3 < len(x) / SR <= 0.37  # the silent tail is trimmed
     assert 0.5 < np.max(np.abs(x)) <= 1.0
 
 
@@ -82,7 +82,7 @@ def test_parse_notes():
 
 def test_music_loop_is_exactly_its_bars():
     x = engine.render(MUSIC)
-    assert abs(len(x) - 4 * 0.5 * SR) <= 1  # 4 vuruş, 120 bpm
+    assert abs(len(x) - 4 * 0.5 * SR) <= 1  # 4 beats at 120 bpm
     assert np.max(np.abs(x)) > 0.3
 
 

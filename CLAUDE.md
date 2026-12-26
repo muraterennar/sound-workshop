@@ -1,30 +1,40 @@
-# Ses Atölyesi
+# Sound Workshop
 
-Oyun sesi aracı: Claude bir ses **tarifi** (JSON) yazar, `ses_atolyesi/engine.py`
-onu WAV'a çevirir. İki giriş kapısı var: masaüstü uygulaması (`app.py`, tarifi
-`claude -p` yazar) ve MCP sunucusu (`mcp_server.py`, tarifi bağlanan oturumdaki
-Claude yazar). İkisi aynı motoru ve aynı kütüphaneyi (`library/`, git dışı) kullanır.
+A game-audio workshop driven through MCP. An AI assistant writes a sound
+**recipe** (JSON); `sound_workshop/engine.py` renders it to WAV. The MCP server
+(`mcp_server.py`) is how any assistant designs sounds; the desktop window
+(`app.py`) is where the user listens, edits and exports. Both use the same engine
+and the same library (`library/`, not in git).
 
-## Komutlar
+## Commands
 
-    .venv/bin/python -m pytest                 # testler
-    .venv/bin/python -m ses_atolyesi           # uygulama
-    .venv/bin/python scripts/mcp_smoke.py      # MCP araçlarını gerçek istemciyle dene
-    .venv/bin/python scripts/ui_snapshot.py    # arayüzün ekran görüntülerini al
+    .venv/bin/python -m pytest                 # tests
+    .venv/bin/python -m sound_workshop         # the window
+    .venv/bin/python scripts/mcp_smoke.py      # every MCP tool through a real client
+    .venv/bin/python scripts/ui_snapshot.py    # screenshots of the window
+    .venv/bin/python scripts/i18n_keys.py      # translation coverage (--update adds keys)
 
-## Kurallar
+## Rules
 
-- Yalnızca macOS: `say`, `afplay` ve `sandbox-exec` kullanılır.
-- Yapay zekâ ses modeli eklenmez; aracın var olma nedeni hafif ve anında olması.
-- Tarif biçimi üç yerde birlikte değişir: motor, `prompts.py` içindeki başvuru
-  metni, JSON şeması. Ayrıntı: `extend-sound-engine` skill'i.
-- Arayüz metinleri Türkçe; Claude'a giden talimatlar ve araç açıklamaları İngilizce.
-- Arayüz değişikliği ekran görüntüsüne bakılmadan bitmiş sayılmaz (`check-ui`).
-- `library/` kullanıcının kendi sesleridir: depoya girmez, testler ve denemeler
-  geçici bir kütüphane kullanır (`SES_ATOLYESI_LIBRARY`).
+- macOS only: `say`, `afplay` and `sandbox-exec` are used.
+- No AI audio model, and no dependency on one assistant vendor. The app never
+  calls an LLM itself; sounds described in words arrive through MCP. Claude Code
+  gets conveniences (one-click connect, a skill, an optional launcher) but
+  nothing may require it.
+- English is the source language for code, comments, file names, tool
+  descriptions and interface strings. Interface text goes through `tr("...")`
+  and is translated in `sound_workshop/locales/{tr,de}.json`; a test fails while
+  a string is untranslated.
+- The recipe format changes in two places together: the engine and
+  `reference.py` (the text assistants read). See the `extend-sound-engine` skill.
+- An interface change is not done until its screenshots have been looked at
+  (`check-ui`).
+- `library/` is the user's own sounds: never commit it; tests and scripts use a
+  temporary library (`SOUND_WORKSHOP_LIBRARY`).
 
-## Skill'ler
+## Skills
 
-Geliştirme için `.claude/skills/`: `extend-sound-engine`, `add-mcp-tool`,
-`check-ui`, `release`. Kullanıcıya dönük skill `skills/ses-atolyesi/` altındadır
-ve uygulamanın MCP sekmesinden `~/.claude/skills/` içine kurulur.
+For development, in `.claude/skills/`: `extend-sound-engine`, `add-mcp-tool`,
+`check-ui`, `add-translation`, `release`. The user-facing skill is
+`skills/sound-workshop/`; the window's Connect tab installs it into
+`~/.claude/skills/`.

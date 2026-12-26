@@ -1,14 +1,14 @@
 ---
 name: release
-description: Cut a new version of Ses Atölyesi — bump the version, update the changelog, tag and publish a GitHub release. Use when asked to release, publish, tag, "yeni sürüm çıkar", "versiyonu artır", or when a batch of changes is finished and should be shipped. Also use to decide what the next version number should be.
+description: Cut a new version of Sound Workshop — bump the version, update the changelog, tag and publish a GitHub release. Use when asked to release, publish, tag, or when a batch of changes is finished and should be shipped. Also use to decide what the next version number should be.
 ---
 
 # Releasing
 
 The version lives in two files that a test keeps equal
-(`tests/test_rest.py::test_version_is_consistent`):
+(`tests/test_setup.py::test_version_is_consistent`):
 
-- `ses_atolyesi/__init__.py` → `__version__`
+- `sound_workshop/__init__.py` → `__version__`
 - `pyproject.toml` → `[project] version`
 
 `CHANGELOG.md` must have a `## <version>` heading for it.
@@ -29,7 +29,8 @@ of sounds and a session using the MCP tools:
 ## Steps
 
 1. `git status` clean, on `main`, and `.venv/bin/python -m pytest` passes.
-   `.venv/bin/python scripts/mcp_smoke.py` passes.
+   `.venv/bin/python scripts/mcp_smoke.py` and
+   `.venv/bin/python scripts/i18n_keys.py` pass.
 2. Move the "Unreleased" entries in `CHANGELOG.md` under
    `## <version> — <YYYY-MM-DD>`, written for users (what they can now do, what
    behaves differently), not as a commit list. Leave an empty "Unreleased".
@@ -38,11 +39,11 @@ of sounds and a session using the MCP tools:
 5. Pushing and publishing are visible to everyone: show the user the changelog
    entry and get a yes before `git push origin main --tags` and
    `gh release create v<version> --title "v<version>" --notes "<the changelog entry>"`.
-6. If `skills/ses-atolyesi/` changed in this release, remind the user that the
-   installed skill is updated from the app's MCP tab ("Skill'i kur").
+6. If `skills/sound-workshop/` changed in this release, remind the user that the
+   installed skill is updated from the window's Connect tab.
 
 ## Before anything is pushed
 
 `library/` holds the user's own sounds and is git-ignored — check it is not
-staged. Check no absolute home paths, tokens or screenshots of the MCP tab are in
+staged. Check no absolute home paths, tokens or screenshots of the Connect tab are in
 the diff: `git diff --cached | grep -n "/Users/"` should print nothing.

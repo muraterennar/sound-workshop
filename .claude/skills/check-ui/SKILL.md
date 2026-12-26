@@ -1,6 +1,6 @@
 ---
 name: check-ui
-description: Change, restyle or verify the Ses Atölyesi desktop window (ses_atolyesi/app.py, theme.py) and prove the result with screenshots. Use for any UI work — a new tab, control, table column, colour, font, empty state, wording — and before saying a UI change is done. Also use when asked "nasıl görünüyor", "arayüzü iyileştir", or when a layout looks cramped or cut off. You cannot see the window unless you run the snapshot script.
+description: Change, restyle or verify the Sound Workshop desktop window (sound_workshop/app.py, theme.py) and prove the result with screenshots. Use for any UI work — a new tab, control, table column, colour, font, empty state, wording — and before saying a UI change is done. Also use when asked how something looks, to improve the interface, or when a layout looks cramped or cut off. You cannot see the window unless you run the snapshot script.
 ---
 
 # Working on the window
@@ -8,24 +8,25 @@ description: Change, restyle or verify the Ses Atölyesi desktop window (ses_ato
 ## Look at it
 
 ```bash
-.venv/bin/python scripts/ui_snapshot.py /tmp/ses-ui      # prints the folder
+.venv/bin/python scripts/ui_snapshot.py /tmp/sw-ui         # English; prints the folder
+.venv/bin/python scripts/ui_snapshot.py /tmp/sw-ui-de de   # German is the longest: check clipping
 ```
 
 It opens the window offscreen with a temporary library and saves one PNG per
-state: empty, effect, music, voice, free code, empty search, MCP tab. Read the
-PNGs. Do this before the change (to know what you are changing) and after. A UI
-change that was not looked at is not verified — importing without error only
-proves the code parses.
+state: empty, effect, music, voice, code, empty search, and each left-hand tab.
+Read the PNGs. Do this before the change (to know what you are changing) and
+after. A UI change that was not looked at is not verified — importing without
+error only proves the code parses.
 
 When you add a state worth checking (a new tab, a dialog, an error), add a shot
 for it to the script.
 
-Screenshots of the MCP tab contain the user's home path. Don't commit them or
-put them in the README.
+Screenshots of the Connect tab contain the user's home path. Don't commit them
+or put them in the README.
 
 ## The design, so changes stay in character
 
-Defined in `ses_atolyesi/theme.py`. The idea is a light instrument faceplate
+Defined in `sound_workshop/theme.py`. The idea is a light instrument faceplate
 with one dark measurement screen in it.
 
 - **One bold element.** The screen (`theme.Screen`: waveform, time ruler,
@@ -38,21 +39,23 @@ with one dark measurement screen in it.
 - **Type.** Avenir Next for the interface, Avenir Next Condensed for titles, DIN
   Alternate for numbers and readouts, Menlo only for code. Sentence case; no
   all-caps labels.
-- **Numbers** are shown the Turkish way: decimal comma, unit after a space
-  (`0,65 sn`).
+- **Numbers** go through `i18n.number()` and `i18n.seconds()`, so each language
+  gets its own decimal mark and unit.
 - Style through object names in the stylesheet (`primary`, `muted`, `sub`,
   `section`, `chip`, `code`, `link`, `example`), not per-widget `setStyleSheet`.
 
 ## Wording
 
-Turkish, plain, addressed to the person ("Claude'a gönder", "Seçilenleri oyuna
-aktar…"). A button says what happens; the status line afterwards uses the same
-verb. Errors say what went wrong and what to do, without apologising. An empty
-area says how to fill it.
+Every string goes through `tr()`; see `add-translation`. Write plainly and to
+the person ("Send to assistant", "Export to game…"). A button says what happens;
+the status line afterwards uses the same verb. Errors say what went wrong and
+what to do, without apologising. An empty area says how to fill it. The window
+never mentions a specific assistant vendor except where it offers a convenience
+for one.
 
 ## Behaviour rules that are easy to break
 
-- Anything slow (a Claude request, rendering, `say`, file conversion) runs in a
+- Anything slow (rendering, `say`, file conversion, a launched assistant) runs in a
   `Worker` thread; widgets are only touched from the `done` / `failed` slots.
   Read widget values *before* starting the worker.
 - Set `self.loading = True` while filling widgets from a recipe, or every
@@ -60,8 +63,11 @@ area says how to fill it.
 - Editing a recipe goes through `self.recipe` → `_sync_json()` →
   `render_timer.start()` (debounced), so the sliders, the layer table and the
   JSON tab never disagree.
-- The library is shared with the MCP server; `_check_library` picks up outside
-  changes every few seconds and must not discard an edit in progress.
+- The library and the request queue are shared with the MCP server;
+  `_check_library` picks up outside changes every two seconds and must not
+  discard an edit in progress.
+- Switching language rebuilds the whole window (`main()` in `app.py`), so
+  nothing may keep state that only exists in widgets.
 - Exceptions inside Qt slots do not exit the app; when testing by script, a
   failed assertion in a timer callback looks like a hang. Run with a watchdog
   `QTimer.singleShot(…, app.quit)`.

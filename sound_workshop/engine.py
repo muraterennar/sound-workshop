@@ -1,8 +1,9 @@
-"""Ses motoru: JSON tarifini (efekt ya da müzik) mono ses dalgasına çevirir.
+"""The synth engine: turns a JSON recipe (sound effect or music) into mono audio.
 
-Tarif biçimi prompts.py içindeki ENGINE_REFERENCE metninde anlatılır; Claude o
-metne göre tarif yazar, bu dosya tarifi çalar. Bilinmeyen alanlar yok sayılır,
-eksik alanlar varsayılan değer alır; bozuk bir tarif sessizlik değil hata verir.
+The recipe format is described in reference.py (ENGINE, MUSIC); the designing
+model writes recipes from that text and this module plays them. Unknown fields
+are ignored and missing ones take defaults; a broken recipe raises an error
+rather than rendering silence.
 """
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ from pathlib import Path
 import numpy as np
 from scipy import signal
 
+from .i18n import tr
+
 SR = 44100
 MAX_SFX_SECONDS = 60.0
 MAX_MUSIC_SECONDS = 180.0
@@ -22,7 +25,7 @@ WAVES = ("sine", "square", "saw", "triangle") + NOISES
 
 
 class RecipeError(ValueError):
-    """Tarif çalınamayacak kadar bozuk."""
+    """The recipe is too broken to render."""
 
 
 def _num(d: dict, key: str, default: float) -> float:
@@ -40,7 +43,7 @@ def _clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
 
 
-# ---------------------------------------------------------------- kaynaklar
+# ------------------------------------------------------------------ sources
 
 def _noise(kind: str, n: int, rng: np.random.Generator) -> np.ndarray:
     w = rng.uniform(-1.0, 1.0, n)
@@ -61,7 +64,7 @@ def _osc(name: str, freq: np.ndarray, rng: np.random.Generator,
     n = len(freq)
     if name in NOISES:
         return _noise(name, n, rng)
-    phase = np.cumsum(freq) / SR  # devir cinsinden
+    phase = np.cumsum(freq) / SR  # in cycles
     if fm_index > 0 and fm_ratio > 0:
         phase = phase + fm_index * np.sin(2 * np.pi * phase * fm_ratio) / (2 * np.pi)
     frac = phase % 1.0
@@ -75,7 +78,7 @@ def _osc(name: str, freq: np.ndarray, rng: np.random.Generator,
 
 
 def _curve(start: float, end: float, n: int) -> np.ndarray:
-    """start'tan end'e üstel yaklaşan n örnek (vurmalı seslerde doğal söner)."""
+    """n samples approaching `end` from `start` exponentially (a natural percussive decay)."""
     if n <= 0:
         return np.zeros(0)
     x = np.linspace(0.0, 1.0, n, endpoint=False)
@@ -87,7 +90,7 @@ def _adsr(n: int, a: float, d: float, s: float, r: float) -> np.ndarray:
     total = n / SR
     a = _clamp(a, 0.0, total)
     d, r = max(0.0, d), max(0.0, r)
-    if d + r > total - a:  # sığmıyorsa sönüm ve bırakmayı aynı oranda kısalt
+    if d + r > total - a:  # if they do not fit, shrink decay and release in proportion
         fit = (total - a) / (d + r)
         d, r = d * fit, r * fit
     s = _clamp(s, 0.0, 1.0)
@@ -106,7 +109,7 @@ def _adsr(n: int, a: float, d: float, s: float, r: float) -> np.ndarray:
     return env[:n]
 
 
-# ----------------------------------------------------------------- filtreler
+# ------------------------------------------------------------------ filters
 
 def _biquad(kind: str, fc: float, q: float):
     fc = _clamp(fc, 20.0, SR * 0.45)
@@ -144,15 +147,16 @@ def apply_filter(x: np.ndarray, kind: str, c0: float, c1: float | None = None,
     return out
 
 
-# ------------------------------------------------------------------ katman
+# -------------------------------------------------------------------- layer
 
 def render_layer(layer: dict, rng: np.random.Generator, *, freq: float | None = None,
                  duration: float | None = None, transpose: float = 0.0,
                  time_scale: float = 1.0) -> np.ndarray:
-    """Tek bir katmanı (ya da müzikte tek bir notayı) üretir."""
+    """Render one layer (or, in music, one note)."""
     name = str(layer.get("wave", "sine")).lower()
     if name not in WAVES:
-        raise RecipeError(f"Bilinmeyen dalga türü: {name!r}. Geçerli: {', '.join(WAVES)}")
+        raise RecipeError(tr("Unknown wave type: {name}. Valid: {valid}", name=repr(name),
+                             valid=", ".join(WAVES)))
     ts = _clamp(time_scale, 0.1, 10.0)
     dur = duration if duration is not None else _num(layer, "duration", 0.3) * ts
     dur = _clamp(dur, 0.005, MAX_SFX_SECONDS)
@@ -162,7 +166,7 @@ def render_layer(layer: dict, rng: np.random.Generator, *, freq: float | None = 
 
     base = _num(layer, "freq", 440.0)
     end = _num(layer, "freq_end", base)
-    if freq is not None:  # müzik notası: tarifteki kayma oranını koru
+    if freq is not None:  # a music note: keep the recipe's glide ratio
         end = freq * (end / base) if base > 0 else freq
         base = freq
     pitch = 2.0 ** (transpose / 12.0)
@@ -203,7 +207,7 @@ def render_layer(layer: dict, rng: np.random.Generator, *, freq: float | None = 
     return sig * _clamp(_num(layer, "volume", 0.8), 0.0, 2.0)
 
 
-# ------------------------------------------------------------------ efektler
+# ------------------------------------------------------------------ effects
 
 def apply_effects(x: np.ndarray, fx: dict | None, rng: np.random.Generator) -> np.ndarray:
     if not fx or len(x) == 0:
@@ -259,11 +263,11 @@ def apply_effects(x: np.ndarray, fx: dict | None, rng: np.random.Generator) -> n
 
 def _finalize(x: np.ndarray, gain: float, loop: bool) -> np.ndarray:
     if len(x) == 0:
-        raise RecipeError("Tarif hiç ses üretmedi.")
+        raise RecipeError(tr("The recipe produced no audio."))
     x = x - np.mean(x)
     peak = np.max(np.abs(x))
     if peak < 1e-6:
-        raise RecipeError("Tarif sessiz çıktı (bütün katmanların sesi sıfır).")
+        raise RecipeError(tr("The recipe came out silent (every layer has zero level)."))
     x = x / peak * 0.95 * _clamp(gain, 0.05, 1.0)
     if not loop:
         fi, fo = min(len(x), int(0.001 * SR)), min(len(x), int(0.006 * SR))
@@ -280,12 +284,12 @@ def _trim_tail(x: np.ndarray, floor: float = 1e-4) -> np.ndarray:
     return x[:loud[-1] + 1] if len(loud) else x
 
 
-# -------------------------------------------------------------------- efekt
+# ------------------------------------------------------------- sound effect
 
 def render_sfx(recipe: dict, seed: int | None = None) -> np.ndarray:
     layers = [l for l in recipe.get("layers") or [] if isinstance(l, dict)]
     if not layers:
-        raise RecipeError("Tarifte hiç katman yok.")
+        raise RecipeError(tr("The recipe has no layers."))
     rng = np.random.default_rng(int(seed if seed is not None else _num(recipe, "seed", 0)))
     ts = _clamp(_num(recipe, "time_scale", 1.0), 0.1, 10.0)
     transpose = _num(recipe, "transpose", 0.0)
@@ -308,7 +312,7 @@ def render_sfx(recipe: dict, seed: int | None = None) -> np.ndarray:
 
 
 def _crossfade_loop(x: np.ndarray) -> np.ndarray:
-    """Sonu başa eriterek dikişsiz döngü yapar (eş güçlü geçiş)."""
+    """Make a seamless loop by melting the tail into the head (equal-power crossfade)."""
     k = int(min(len(x) * 0.25, 0.75 * SR))
     if k < 16:
         return x
@@ -318,7 +322,7 @@ def _crossfade_loop(x: np.ndarray) -> np.ndarray:
     return out
 
 
-# -------------------------------------------------------------------- müzik
+# -------------------------------------------------------------------- music
 
 _SEMITONE = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 _NOTE_RE = re.compile(r"^([A-Ga-g])([#b]?)(-?\d)$")
@@ -328,14 +332,14 @@ _TOKEN_RE = re.compile(r"(\[[^\]]*\]|[^\s:\[\]]+)(?::([0-9]*\.?[0-9]+))?")
 def note_to_freq(name: str) -> float:
     m = _NOTE_RE.match(name.strip())
     if not m:
-        raise RecipeError(f"Nota okunamadı: {name!r} (örnek: C4, F#3, Bb2)")
+        raise RecipeError(tr("Could not read note {name} (examples: C4, F#3, Bb2)", name=repr(name)))
     semis = _SEMITONE[m.group(1).upper()] + {"#": 1, "b": -1, "": 0}[m.group(2)]
     midi = 12 * (int(m.group(3)) + 1) + semis
     return 440.0 * 2.0 ** ((midi - 69) / 12.0)
 
 
 def parse_notes(text: str) -> list[tuple[list[float], float]]:
-    """'C4:1 -:0.5 [C4 E4 G4]:2' -> [(frekanslar, vuruş), ...]; '-' sustur."""
+    """'C4:1 -:0.5 [C4 E4 G4]:2' -> [(frequencies, beats), ...]; '-' is a rest."""
     out = []
     for tok, beats in _TOKEN_RE.findall(text or ""):
         length = float(beats) if beats else 1.0
@@ -377,7 +381,8 @@ _VELOCITY = {"X": 1.0, "x": 0.75, "o": 0.4}
 def _drum_hit(name: str, rng: np.random.Generator) -> np.ndarray:
     layers = DRUMS.get(name.lower())
     if layers is None:
-        raise RecipeError(f"Bilinmeyen davul: {name!r}. Geçerli: {', '.join(DRUMS)}")
+        raise RecipeError(tr("Unknown drum: {name}. Valid: {valid}", name=repr(name),
+                             valid=", ".join(DRUMS)))
     parts = [render_layer(l, rng) for l in layers]
     out = np.zeros(max(len(p) for p in parts))
     for p in parts:
@@ -393,13 +398,13 @@ def _add(buf: np.ndarray, pos: int, a: np.ndarray) -> None:
 def render_music(recipe: dict, seed: int | None = None) -> np.ndarray:
     tracks = [t for t in recipe.get("tracks") or [] if isinstance(t, dict)]
     if not tracks:
-        raise RecipeError("Müzik tarifinde hiç kanal (track) yok.")
+        raise RecipeError(tr("The music recipe has no tracks."))
     rng = np.random.default_rng(int(seed if seed is not None else _num(recipe, "seed", 0)))
     bpm = _clamp(_num(recipe, "bpm", 120.0) / _clamp(_num(recipe, "time_scale", 1.0), 0.25, 4.0), 30, 320)
     beat = 60.0 / bpm
     transpose = _num(recipe, "transpose", 0.0)
 
-    plans = []  # (track, olaylar[(vuruş, hazır ses üretici)], uzunluk_vuruş)
+    plans = []  # (track, events[(beat, what to play)], length in beats)
     for tr in tracks:
         if str(tr.get("type", "")).lower() == "drums" or "patterns" in tr:
             spb = _clamp(_num(tr, "steps_per_beat", 4), 1, 12)
@@ -417,7 +422,7 @@ def render_music(recipe: dict, seed: int | None = None) -> np.ndarray:
         if length > 0:
             plans.append((tr, events, length))
     if not plans:
-        raise RecipeError("Müzik tarifindeki kanallar boş.")
+        raise RecipeError(tr("The tracks in the music recipe are empty."))
 
     total_beats = _num(recipe, "beats", 0.0) or max(p[2] for p in plans)
     total_beats = min(total_beats, MAX_MUSIC_SECONDS / beat)
@@ -452,7 +457,7 @@ def render_music(recipe: dict, seed: int | None = None) -> np.ndarray:
 
     mix = apply_effects(mix, recipe.get("effects"), rng)
     loop = str(recipe.get("kind", "loop")).lower() == "loop"
-    if loop:  # döngü sonundan taşan kuyruğu başa katla: dikiş duyulmaz
+    if loop:  # fold the tail that overruns the loop back onto its start: no audible seam
         out = mix[:loop_len].copy()
         rest = mix[loop_len:]
         while len(rest):
@@ -465,7 +470,7 @@ def render_music(recipe: dict, seed: int | None = None) -> np.ndarray:
     return _finalize(mix, _num(recipe, "gain", 0.8), loop)
 
 
-# -------------------------------------------------------------------- genel
+# ------------------------------------------------------------------ general
 
 def is_music(recipe: dict) -> bool:
     return str(recipe.get("type", "")).lower() == "music" or "tracks" in recipe
@@ -473,12 +478,12 @@ def is_music(recipe: dict) -> bool:
 
 def render(recipe: dict, seed: int | None = None) -> np.ndarray:
     if not isinstance(recipe, dict):
-        raise RecipeError("Tarif bir JSON nesnesi olmalı.")
+        raise RecipeError(tr("A recipe must be a JSON object."))
     return render_music(recipe, seed) if is_music(recipe) else render_sfx(recipe, seed)
 
 
 def vary(recipe: dict, seed: int, amount: float = 0.08) -> dict:
-    """Aynı sesin başka bir çekimi: perde, süre ve seviyeyi biraz oynatır."""
+    """Another take of the same sound: nudges pitch, length and level a little."""
     out = copy.deepcopy(recipe)
     out["seed"] = int(seed)
     rng = np.random.default_rng(int(seed))
@@ -518,7 +523,7 @@ def read_wav(path: str | Path) -> np.ndarray:
         ch, width, rate, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
         raw = w.readframes(n)
     if width != 2:
-        raise RecipeError(f"Yalnızca 16 bit WAV okunur: {path}")
+        raise RecipeError(tr("Only 16-bit WAV files can be read: {path}", path=path))
     x = np.frombuffer(raw, dtype="<i2").astype(np.float64) / 32768.0
     if ch > 1:
         x = x.reshape(-1, ch).mean(axis=1)
@@ -528,7 +533,7 @@ def read_wav(path: str | Path) -> np.ndarray:
 
 
 def peaks(x: np.ndarray, width: int) -> np.ndarray:
-    """Dalga çizimi için sütun başına (min, max) çiftleri."""
+    """(min, max) pairs per column, for drawing a waveform."""
     if len(x) == 0 or width <= 0:
         return np.zeros((0, 2))
     edges = np.linspace(0, len(x), width + 1).astype(int)

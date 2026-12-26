@@ -1,7 +1,7 @@
-"""Seslendirme: macOS'un `say` komutuyla replik okur, üstüne karakter efekti koyar.
+"""Speech: reads lines with the macOS `say` command and adds character effects.
 
-Bir "sahne" replik listesidir (soundbox-voice-story'deki story düzeni): her
-repliğin konuşanı, sesi, hızı, perdesi, efekti ve ardındaki duraklaması vardır.
+A "scene" is a list of lines; each has a speaker, a voice, a rate, a pitch, an
+effect and a pause after it.
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from scipy import signal
 
 from . import engine
 from .engine import SR
+from .i18n import tr
 
 EFFECTS = ("none", "radio", "telephone", "robot", "monster", "cave", "small")
 _VOICE_LINE = re.compile(r"^(.+?)\s+([a-z]{2}_[A-Z0-9]{2,4})\s+#")
@@ -25,11 +26,11 @@ class VoiceError(RuntimeError):
 
 
 def list_voices() -> list[dict]:
-    """Makinede kurulu sesler: [{'name': 'Yelda', 'locale': 'tr_TR'}, ...]."""
+    """Voices installed on this Mac: [{'name': 'Samantha', 'locale': 'en_US'}, ...]."""
     try:
         out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=20).stdout
     except (OSError, subprocess.TimeoutExpired) as e:
-        raise VoiceError(f"macOS 'say' komutu çalışmadı: {e}") from e
+        raise VoiceError(tr("The macOS 'say' command failed: {error}", error=e)) from e
     seen, voices = set(), []
     for line in out.splitlines():
         m = _VOICE_LINE.match(line)
@@ -53,9 +54,10 @@ def _speak(text: str, voice: str, rate: float) -> np.ndarray:
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
         except (OSError, subprocess.TimeoutExpired) as e:
-            raise VoiceError(f"Seslendirme çalışmadı: {e}") from e
+            raise VoiceError(tr("Speech failed: {error}", error=e)) from e
         if proc.returncode != 0 or not path.exists():
-            raise VoiceError(f"'{voice}' sesiyle okunamadı: {proc.stderr.strip() or 'bilinmeyen hata'}")
+            raise VoiceError(tr("Could not read with the voice '{voice}': {error}", voice=voice,
+                                error=proc.stderr.strip() or tr("unknown error")))
         return engine.read_wav(path)
 
 
@@ -82,15 +84,15 @@ def _effect(x: np.ndarray, name: str, rng: np.random.Generator) -> np.ndarray:
 
 
 def render_line(line: dict) -> np.ndarray:
-    """Tek repliği okur. `pitch` yarım ton cinsindendir; hız korunur."""
+    """Read one line. `pitch` is in semitones; the speaking rate is preserved."""
     text = str(line.get("text", "")).strip()
     if not text:
-        raise VoiceError("Boş replik okunamaz.")
+        raise VoiceError(tr("An empty line cannot be read."))
     rate = engine._clamp(engine._num(line, "rate", 175.0), 80.0, 400.0)
     pitch = engine._clamp(engine._num(line, "pitch", 0.0), -12.0, 12.0)
     factor = 2.0 ** (pitch / 12.0)
-    # Yeniden örnekleme perdeyle birlikte hızı da değiştirir; okuma hızını ters
-    # yönde ayarlayınca sonuçta yalnızca perde değişmiş olur.
+    # Resampling changes speed along with pitch; reading at the inverse rate
+    # first means only the pitch ends up changed.
     x = _speak(text, str(line.get("voice", "") or ""), rate / factor)
     if abs(factor - 1.0) > 1e-3:
         x = signal.resample(x, max(1, int(len(x) / factor)))
@@ -98,15 +100,15 @@ def render_line(line: dict) -> np.ndarray:
     x = _effect(x, effect if effect in EFFECTS else "none", np.random.default_rng(0))
     peak = np.max(np.abs(x)) if len(x) else 0.0
     if peak < 1e-6:
-        raise VoiceError(f"Replik sessiz çıktı: {text[:40]!r}")
+        raise VoiceError(tr("The line came out silent: {text}", text=repr(text[:40])))
     return x / peak * 0.9 * engine._clamp(engine._num(line, "volume", 1.0), 0.05, 1.0)
 
 
 def render_story(story: dict) -> tuple[np.ndarray, list[np.ndarray]]:
-    """Bütün sahneyi uç uca dizer. (birleşik ses, replik başına sesler) döner."""
+    """Lay the whole scene end to end. Returns (joined audio, one clip per line)."""
     lines = [l for l in story.get("lines") or [] if isinstance(l, dict)]
     if not lines:
-        raise VoiceError("Sahnede hiç replik yok.")
+        raise VoiceError(tr("The scene has no lines."))
     clips, parts = [], []
     for line in lines:
         clip = render_line(line)

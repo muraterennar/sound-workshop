@@ -1,20 +1,25 @@
 ---
 name: extend-sound-engine
-description: Add or change what the Ses Atölyesi synth engine can do — a new recipe field, waveform, filter, effect, drum voice, voice effect or music feature. Use whenever a change touches ses_atolyesi/engine.py or voice.py, when a sound "can't be expressed" in a recipe, when Claude keeps producing recipes the engine rejects, or when asked to make the engine sound better. The engine, the reference text Claude reads and the JSON schema must change together; this skill is the checklist that keeps them in step.
+description: Add or change what the Sound Workshop synth engine can do — a new recipe field, waveform, filter, effect, drum voice, voice effect or music feature. Use whenever a change touches sound_workshop/engine.py or voice.py, when a sound "can't be expressed" in a recipe, when Claude keeps producing recipes the engine rejects, or when asked to make the engine sound better. The engine, the reference text Claude reads and the JSON schema must change together; this skill is the checklist that keeps them in step.
 ---
 
 # Extending the sound engine
 
-A recipe travels through four places. A feature that exists in only some of them
-is a bug that shows up later as "Claude never uses it" or "Claude uses it and
-nothing happens":
+A recipe travels through three places. A feature that exists in only some of
+them is a bug that shows up later as "the assistant never uses it" or "the
+assistant uses it and nothing happens":
 
 | Place | File | What it is for |
 |---|---|---|
-| Engine | `ses_atolyesi/engine.py` (speech: `voice.py`) | Turns the field into sound |
-| Reference | `ses_atolyesi/prompts.py` → `ENGINE_REFERENCE`, `MUSIC_REFERENCE`, `VOICE_REFERENCE` | The only description of the format the designing model ever sees — in the app *and* through the MCP tool `recipe_reference` |
-| Schema | `ses_atolyesi/prompts.py` → `_LAYER_PROPS`, `_EFFECTS`, `SCHEMAS` | What `claude -p --json-schema` lets the app's Claude return. A field missing here is silently dropped |
-| Editor | `ses_atolyesi/app.py` → `LAYER_COLS`, `LINE_COLS`, sliders | Only if a person should tweak it by hand |
+| Engine | `sound_workshop/engine.py` (speech: `voice.py`) | Turns the field into sound |
+| Reference | `sound_workshop/reference.py` → `ENGINE`, `MUSIC`, `VOICE`, `CODE` | The only description of the format an assistant ever sees; served by the MCP tool `recipe_reference` |
+| Editor | `sound_workshop/app.py` → `LAYER_COLS`, `LINE_COLS`, sliders | Only if a person should tweak it by hand |
+
+`tests/test_setup.py::test_reference_covers_every_topic_and_names_real_fields`
+checks that every waveform, drum and voice effect the engine knows is named in
+the reference; extend it when you add a new enumeration. Presets in
+`presets.py` are ordinary recipes — if a new feature makes a category sound
+better, use it there too.
 
 ## Steps
 
@@ -39,12 +44,13 @@ nothing happens":
    what it is good for ("fm_ratio 1–3 + fm_index 2–6 = bell/metal"). Add a line to
    the "how to build common sounds" list when the feature unlocks a kind of sound.
    Write for a model that cannot hear: say what the number does to the sound.
-4. **Add it to the schema.** Keep new fields optional; only `wave` and `duration`
-   are required on a layer.
-5. **Editor column** if it deserves one. Enumerations become a combo box in
-   `_fill_table` so nobody can type an invalid value.
-6. **Run** `.venv/bin/python -m pytest`, then make one real request through the
-   app or MCP that should use the feature and check the returned recipe uses it.
+4. **Editor column** if it deserves one. Enumerations become a combo box in
+   `_fill_table` so nobody can type an invalid value; the header goes through
+   `N_()` and needs a translation (`add-translation`).
+5. **Error messages** a person or an assistant will read go through `tr()`.
+6. **Run** `.venv/bin/python -m pytest` and `scripts/mcp_smoke.py`, then ask an
+   assistant through MCP for a sound that should use the feature and check the
+   recipe it wrote uses it.
 7. **Note it in `CHANGELOG.md`** under "Unreleased".
 
 ## Things that have gone wrong before

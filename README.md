@@ -1,107 +1,48 @@
-# Ses Atölyesi
+# Sound Workshop
 
-Oyunlar için ses efekti, müzik ve seslendirme üreten bir macOS masaüstü aracı.
-Ne istediğini yazarsın; Claude sesi tasarlar, küçük bir sentez motoru onu senin
-bilgisayarında saniyeler içinde üretir ve uygulamanın içinde dinlersin.
+**English** · [Türkçe](README.tr.md) · [Deutsch](README.de.md)
 
-Yapay zekâ ses modeli çalıştırmaz: ekran kartı gerekmez, model indirilmez,
-bilgisayar donmaz. Karşılığında sesler sentezdir; retro, arcade ve stilize
-oyunlara yakışır, gerçek kayıt gibi doğal ses beklenmemelidir.
+A macOS workshop for game audio, driven by the AI assistant of your choice.
+You describe a sound; your assistant designs it as a small JSON recipe; a local
+synth engine renders it to WAV in under a second; you listen, tweak and export.
 
-![Ses Atölyesi penceresi: solda istek, ortada kütüphane, sağda dalga formu ve katmanlar](docs/ekran.png)
+No AI audio model runs anywhere: nothing to download, no GPU, nothing that
+freezes your machine. The trade-off is that sounds are synthesized, which suits
+retro, arcade and stylised games and does not replace real recordings.
 
-*English:* a macOS desktop tool and MCP server for game audio. You describe a
-sound, Claude writes a JSON synth recipe, and a local numpy engine renders it to
-WAV in under a second — no AI audio model involved. The interface is in Turkish;
-the MCP tools and the bundled skill are in English.
+![The Sound Workshop window: requests on the left, the library in the middle, waveform and layers on the right](docs/screenshot.png)
 
-## Neler yapar
+## What it does
 
-- **Efekt:** arayüz sesleri, toplama, zıplama, vuruş, patlama, adım, kapı,
-  makine uğultusu, ambiyans döngüsü.
-- **Müzik:** notalı kanallar ve davul desenleriyle kısa döngüler ve jingle'lar.
-- **Seslendirme:** replikleri macOS'un yerleşik sesleriyle okur; karakterleri
-  perde ve efektle (telsiz, telefon, robot, canavar, mağara) ayırır.
-- **Proje ses geçişi:** oyun projeni okur, ses gereken anları listeler ve hepsini
-  üretir.
-- **Düzenleme:** perde, uzunluk, seviye ve yankıyı kaydırıcıyla; katmanları
-  tabloyla Claude'a sormadan değiştirirsin. Olmadıysa düzeltmeyi yazıp geri
-  yollarsın.
-- **Aktarım:** seçtiklerini WAV, OGG ya da MP3 olarak oyun klasörüne kopyalar ve
-  yanına `manifest.json` yazar.
-- **MCP:** aynı motoru başka Claude oturumlarına açar; herhangi bir projede
-  "zıplama sesi yap" demen yeterli olur.
+- **Effects** — interface sounds, pickups, jumps, hits, explosions, footsteps,
+  doors, machine hums, ambience loops.
+- **Music** — short loops and jingles from note tracks and drum patterns.
+- **Speech** — reads lines with the Mac's built-in voices and tells characters
+  apart with pitch and effects (radio, telephone, robot, monster, cave).
+- **Sound pass** — your assistant reads your game, lists the moments that need
+  a sound and makes them all.
+- **Editing** — pitch, length, level and reverb on sliders; every layer in a
+  table; the full recipe as JSON. Changes re-render instantly.
+- **Export** — WAV, OGG or MP3 into your game folder, with a `manifest.json`.
+- **Presets** — quick starting points that need no AI at all.
 
-## Gerekenler
-
-- macOS (seslendirme için `say`, çalma için `afplay`, serbest mod için
-  `sandbox-exec` kullanılır)
-- Python 3.11 ya da üstü
-- [Claude Code](https://claude.com/claude-code), giriş yapılmış (`claude` komutu)
-- İsteğe bağlı: OGG ve MP3 aktarımı için `ffmpeg`
-
-## Kurulum
-
-```bash
-git clone https://github.com/muraterennar/ses-atolyesi.git
-cd ses-atolyesi
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python -m ses_atolyesi
-```
-
-Sonraki açılışlarda `Ses Atölyesi.command` dosyasına çift tıklaman yeterli.
-
-## Kullanım
-
-1. Soldaki sekmeden türü seç, seçenekleri işaretle, sesi anlat ve
-   **Claude'a gönder**'e bas (⌘↩).
-2. Ses kütüphaneye düşer ve çalar. Ekrana tıklamak ya da Boşluk tuşu çalar ve
-   durdurur.
-3. Sağda kaydırıcılarla ve katman tablosuyla değiştir; her değişiklik anında
-   yeniden üretilir.
-4. Olmadıysa alttaki kutuya düzeltmeyi yaz ("daha tok olsun") ve
-   **Claude düzeltsin**'e bas. Eski sürüm de kütüphanede kalır.
-5. Beğendiklerini seçip **Seçilenleri oyuna aktar**'a bas.
-
-Sesi anlatırken malzeme, eylem ve mekânı söylemek en iyi sonucu verir:
-"metal kasa çekmecesi açılıyor, küçük dükkân, kısa çınlama".
-
-## Başka Claude oturumlarından kullanma (MCP)
-
-Uygulamada **MCP** sekmesini aç ve **Claude Code'a bağla**'ya bas. Bu, sunucuyu
-bütün projelerin için kaydeder ve `ses-atolyesi` skill'ini `~/.claude/skills/`
-içine kurar. Aynı sekmede elle bağlama komutu ve Claude Desktop, Cursor gibi
-istemciler için ayar bölümü de vardır.
-
-Sonra yeni bir Claude Code oturumunda ne istediğini yaz. O oturumdaki Claude
-tarifi kendisi yazar ve şu araçları kullanır:
-
-| Araç | Ne yapar |
-|---|---|
-| `recipe_reference` | Tarif biçimini okur |
-| `make_sound` | Efekt, ambiyans döngüsü ya da müzik üretir |
-| `make_voice` | Replikleri okur |
-| `make_sound_from_code` | Tarifin yetmediği sesi Python koduyla üretir |
-| `update_sound` | Var olan sesi yerinde yeniden üretir |
-| `list_sounds`, `get_sound` | Kütüphanede arar, tarifi getirir |
-| `list_voices` | Kurulu konuşma seslerini listeler |
-| `play_sound`, `stop_playback` | Hoparlörden çalar, durdurur |
-| `export_sounds` | Oyun klasörüne kopyalar, manifest yazar |
-| `delete_sound` | Kütüphaneden siler |
-| `open_app` | Masaüstü penceresini açar |
-
-Kütüphane ortaktır: başka oturumda üretilen ses, açık olan uygulamada birkaç
-saniye içinde listeye düşer.
-
-## Nasıl çalışır
+## How it works
 
 ```
-istek ──► Claude ──► tarif (JSON) ──► motor (numpy) ──► WAV ──► kütüphane
+you ──► your AI assistant ──MCP──► recipe (JSON) ──► engine (numpy) ──► WAV ──► library
 ```
 
-Tarif, sesin katmanlarını anlatır: her katman bir dalga (sinüs, kare, testere,
-üçgen, gürültü), bir zarf ve bir filtredir. Örnek:
+Sound Workshop is two things that share one library:
+
+- an **MCP server** that gives any MCP-capable assistant the tools to design,
+  render, revise and export sounds;
+- a **desktop window** where you see what was made, listen, adjust and export.
+
+The assistant can be Claude Code, Claude Desktop, Cursor, Windsurf, Gemini CLI,
+or anything else that speaks the Model Context Protocol. Nothing in the project
+depends on a particular vendor.
+
+A recipe describes layers — a waveform, an envelope and a filter each:
 
 ```json
 {
@@ -114,56 +55,133 @@ Tarif, sesin katmanlarını anlatır: her katman bir dalga (sinüs, kare, tester
 }
 ```
 
-Tarifin tamamı uygulamada görünür ve düzenlenebilir; ses hep aynı tariften aynı
-şekilde üretilir. Biçimin tam tanımı `ses_atolyesi/prompts.py` içindedir.
+## Requirements
 
-Tarifin yetmediği sesler için **Serbest mod** vardır: Claude o ses için Python
-kodu yazar, kod ağ erişimi olmayan ve dışarıya dosya yazamayan bir kum havuzunda
-çalışır.
+- macOS (uses `say` for speech, `afplay` for playback and `sandbox-exec` for
+  running assistant-written code safely)
+- Python 3.11 or newer
+- An MCP-capable AI assistant, for sounds described in words
+- Optional: `ffmpeg`, for OGG and MP3 export
 
-## Sınırlar
-
-- Yalnızca macOS'ta çalışır.
-- Sesler sentezdir ve tek kanallıdır (mono, 44,1 kHz).
-- Seslendirme macOS'un yerleşik sesleridir; anlaşılır ama oyunculuk yoktur.
-  Türkçe için genellikle tek ses (Yelda) kuruludur.
-- Arayüz Türkçedir.
-- Claude sesleri dinleyemez; sayısal özetle kontrol eder, son karar senin kulağındır.
-
-## Soundbox / Mirli skill'leri (isteğe bağlı)
-
-`~/.claude/skills/` içinde `soundbox-sfx`, `soundbox-sound-pass` ve
-`soundbox-voice-story` skill'leri kuruluysa, uygulama onların ses tarifi yazma,
-süre seçme ve replik düzeni kurallarını her istekte Claude'a iletir. Kurulu
-değillerse uygulama kendi kurallarıyla çalışır. Mirli sunucusu hiçbir durumda
-kullanılmaz.
-
-## Geliştirme
+## Install
 
 ```bash
-.venv/bin/python -m pytest                 # testler
-.venv/bin/python scripts/mcp_smoke.py      # MCP araçlarını gerçek istemciyle dene
-.venv/bin/python scripts/ui_snapshot.py    # arayüzün ekran görüntülerini al
+git clone https://github.com/muraterennar/sound-workshop.git
+cd sound-workshop
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m sound_workshop
 ```
 
-| Dosya | İçerik |
+After that, double-click `Sound Workshop.command` to open it.
+
+## Connect your assistant
+
+Open the **Connect** tab. It shows the settings block for this machine, ready to
+copy into any MCP client:
+
+```json
+{
+  "mcpServers": {
+    "sound-workshop": {
+      "command": "/path/to/sound-workshop/.venv/bin/python",
+      "args": ["/path/to/sound-workshop/mcp_server.py"]
+    }
+  }
+}
+```
+
+If Claude Code is installed, the same tab connects it with one click and installs
+a skill that teaches it the working method. Other assistants get that method from
+the server itself (`recipe_reference("workflow")`).
+
+Then ask, in your own words:
+
+- "Make a coin pickup sound: two rising notes, 8-bit."
+- "A wooden door creaking open in a small room."
+- "Make the footsteps fuller and give me four takes."
+- "Read my game and make the sounds it is missing."
+
+## Asking from the window
+
+You can also type a request in the window's **Ask** tab. MCP servers cannot push
+a message to an assistant, so a request is delivered in one of two ways:
+
+- **A listening assistant picks it up.** Tell your assistant once: "listen for
+  Sound Workshop requests". It waits with `wait_for_request`, handles each
+  request as you send it, and reports back. Works with every assistant.
+- **Run an assistant now.** The window starts a command-line assistant for that
+  one request — Claude Code if it is installed, or any command you enter
+  (`my-agent --prompt {prompt}`).
+
+## Tools
+
+| Tool | What it does |
 |---|---|
-| `ses_atolyesi/engine.py` | Tarif → ses (efekt ve müzik) |
-| `ses_atolyesi/voice.py` | Seslendirme |
-| `ses_atolyesi/prompts.py` | Claude talimatları, tarif biçimi, şemalar |
-| `ses_atolyesi/claude_bridge.py` | `claude -p` çağrısı |
-| `ses_atolyesi/freecode.py` | Serbest mod kum havuzu |
-| `ses_atolyesi/library.py` | Kütüphane ve oyuna aktarım |
-| `ses_atolyesi/mcp_server.py` | MCP sunucusu |
-| `ses_atolyesi/app.py`, `theme.py` | Arayüz ve görünüm |
-| `skills/ses-atolyesi/` | Başka oturumlar için skill |
-| `.claude/skills/` | Bu projeyi Claude Code ile geliştirirken kullanılan skill'ler |
+| `recipe_reference` | The working method and the recipe formats |
+| `make_sound` | Renders an effect, an ambience loop or music |
+| `make_voice` | Reads lines aloud |
+| `make_sound_from_code` | Renders a sound from Python when a recipe is not enough |
+| `update_sound` | Re-renders an existing sound in place |
+| `list_sounds`, `get_sound` | Searches the library, fetches a recipe |
+| `list_voices` | Lists the installed speech voices |
+| `play_sound`, `stop_playback` | Plays on the speakers, stops |
+| `export_sounds` | Copies into a game folder and writes the manifest |
+| `delete_sound` | Removes a sound from the library |
+| `wait_for_request`, `list_requests`, `finish_request` | Handle requests sent from the window |
+| `open_app` | Opens the desktop window |
 
-Kütüphane `library/` klasöründedir ve depoya girmez; `SES_ATOLYESI_LIBRARY`
-ortam değişkeniyle başka bir yere alınabilir.
+Every tool that makes a sound returns a numeric analysis (length, brightness,
+level over time), because the assistant cannot hear what it made.
 
-Sürüm geçmişi: [CHANGELOG.md](CHANGELOG.md)
+## Languages
 
-## Lisans
+The interface is available in English, Turkish and German; choose one at the
+bottom left. It follows the system language on first start. To add a language,
+see [Contributing](#contributing).
+
+## Limits
+
+- macOS only.
+- Synthesized, mono, 44.1 kHz.
+- Speech uses the Mac's built-in voices: clear, not acted.
+- The assistant cannot hear the result; the final judgement is your ear.
+
+## Contributing
+
+```bash
+.venv/bin/python -m pytest                 # tests
+.venv/bin/python scripts/mcp_smoke.py      # every MCP tool through a real client
+.venv/bin/python scripts/ui_snapshot.py    # screenshots of every state (add: <folder> tr)
+.venv/bin/python scripts/i18n_keys.py      # translation coverage
+```
+
+| Path | Contents |
+|---|---|
+| `sound_workshop/engine.py` | Recipe → audio (effects and music) |
+| `sound_workshop/voice.py` | Speech |
+| `sound_workshop/reference.py` | The recipe formats and working method served to assistants |
+| `sound_workshop/mcp_server.py` | The MCP server |
+| `sound_workshop/inbox.py`, `runner.py` | Requests sent from the window |
+| `sound_workshop/presets.py` | Generators that need no AI |
+| `sound_workshop/freecode.py` | Sandbox for assistant-written code |
+| `sound_workshop/library.py` | The library and export |
+| `sound_workshop/app.py`, `theme.py` | The window and its look |
+| `sound_workshop/i18n.py`, `locales/` | Translations |
+| `skills/sound-workshop/` | Skill for Claude Code |
+| `.claude/skills/` | Skills for developing this project with Claude Code |
+
+**Adding or changing text:** write `tr("English text")` in the code, run
+`scripts/i18n_keys.py --update`, then fill in the new empty values in
+`sound_workshop/locales/tr.json` and `de.json`. **Adding a language:** copy a
+catalogue to `<code>.json`, translate it, and add the code to `LANGUAGES` in
+`i18n.py`. A test fails while any string is untranslated.
+
+Your sounds live in `library/`, which is not part of the repository; set
+`SOUND_WORKSHOP_LIBRARY` to keep them elsewhere.
+
+History: [CHANGELOG.md](CHANGELOG.md)
+
+## License
 
 [MIT](LICENSE)
