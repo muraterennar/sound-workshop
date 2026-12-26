@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Tests and the MCP smoke check run on GitHub Actions for every push and pull request.
+- Tests run on GitHub Actions for every push and pull request (Linux, about a minute); the full
+  macOS suite with speech, the sandbox and the MCP smoke check runs for releases and on request.
 
 ## 0.3.4 — 2026-12-26
 

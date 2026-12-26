@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import tomllib
 from pathlib import Path
@@ -9,6 +10,8 @@ import sound_workshop
 from sound_workshop import engine, freecode, mcp_setup, reference, voice
 
 ROOT = Path(sound_workshop.__file__).parent.parent
+# Assistant-written code only ever runs inside the macOS sandbox, so those tests need a Mac.
+needs_sandbox = pytest.mark.skipif(not os.access(freecode.SANDBOX, os.X_OK), reason="needs the macOS sandbox")
 
 
 def test_mcp_status_and_snippets(tmp_path):
@@ -52,6 +55,7 @@ def test_reference_covers_every_topic_and_names_real_fields():
         assert effect in reference.VOICE
 
 
+@needs_sandbox
 def test_free_code_runs_and_cannot_write_outside_its_folder(tmp_path):
     good = "def render(sr):\n    t = np.arange(int(sr*0.2))/sr\n    return np.sin(2*np.pi*440*t)\n"
     assert 0.15 < len(freecode.run_code(good)) / engine.SR <= 0.2
@@ -78,7 +82,7 @@ def test_voice_reads_a_scene():
         voice.render_story({"lines": []})
 
 
-@pytest.mark.skipif(not shutil.which("sandbox-exec"), reason="needs the macOS sandbox")
+@needs_sandbox
 def test_free_code_cannot_read_files_run_programs_or_see_the_environment(tmp_path, monkeypatch):
     secret = Path.home() / ".sound_workshop_sandbox_probe"
     secret.write_text("TOPSECRET")
@@ -142,6 +146,7 @@ def test_analysis_tells_a_tone_from_noise_and_flags_faults():
     assert mcp_server._analysis(hit)["attack_ms"] < 10
 
 
+@needs_sandbox
 def test_free_code_output_is_capped_and_render_must_be_a_function():
     noisy = "import sys\ndef render(sr):\n    sys.stderr.write('x' * 5_000_000)\n    raise RuntimeError('the real reason')\n"
     with pytest.raises(engine.RecipeError) as error:

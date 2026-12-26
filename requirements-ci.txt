@@ -1,0 +1,7 @@
+# What the tests need. PySide6-Essentials is the small part of Qt (no multimedia, no web):
+# the tests draw icons but never open the window.
+PySide6-Essentials>=6.6
+numpy>=1.26
+scipy>=1.11
+mcp>=2,<3
+pytest>=8
