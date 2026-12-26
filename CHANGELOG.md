@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## 0.3.1 — 2026-12-26
+
+Fixes from a code review and a security review of 0.3.0.
+
+- **Export is safer.** Sound names become plain file names, so a tampered library
+  item cannot write outside the chosen folder. Export never writes through
+  symbolic links, refuses a `manifest.json` that another tool created instead of
+  rewriting it, and a refused export leaves nothing behind, so it can be retried.
+  Assistants can no longer export into hidden, system or Library folders.
+- **Library items are checked when read.** Only audio inside a sound's own
+  folder is used, whatever its `item.json` claims.
+- **Recipes are bounded**: at most 48 layers, 24 tracks and 6000 notes, so a tiny
+  recipe cannot ask for gigabytes of audio.
+- **Sandboxed code** has CPU and file-size limits, its output can no longer fill
+  memory, and `render` must really be a function.
+- **Requests**: two assistants can no longer take over the same abandoned request,
+  and simultaneous writes no longer collide.
+- A music recipe with empty tracks, or badly shaped input to an MCP tool, now
+  gives a readable error instead of an internal one. Music always has one take;
+  a voice line without a voice uses the system default.
+
 ## 0.3.0 — 2026-12-26
 
 Better-sounding results from any assistant, at no cost.

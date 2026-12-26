@@ -51,6 +51,17 @@ class Library:
             return None
         if not isinstance(item, dict) or item.get("id") != item_id:
             return None  # the folder name is the id; anything else is not one of ours
+        # A library folder can be copied from elsewhere, so the fields that reach the
+        # filesystem are re-derived here instead of believed: the name becomes a plain
+        # file stem and only audio that really lives in this sound's folder is kept.
+        folder = path.parent.resolve()
+        item["name"] = slug(item.get("name") or item_id)
+        item["type"] = item.get("type") if item.get("type") in ("sfx", "music", "voice", "code") else "sfx"
+        files = item.get("files") if isinstance(item.get("files"), list) else []
+        item["files"] = [f for f in files if isinstance(f, str) and f.endswith(".wav")
+                         and Path(f).resolve().parent == folder and not Path(f).is_symlink()]
+        if not isinstance(item.get("recipe"), dict):
+            item["recipe"] = {}
         return item
 
     def items(self) -> list[dict]:
@@ -109,45 +120,81 @@ class Library:
         """
         dest = Path(dest)
         dest.mkdir(parents=True, exist_ok=True)
+        dest = dest.resolve()
         manifest_path = dest / "manifest.json"
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            manifest = {}
-        if not isinstance(manifest, dict):
-            manifest = {}
-        ours = {f for entry in manifest.values() if isinstance(entry, dict)
-                for f in entry.get("files") or [] if isinstance(f, str)}
+        manifest = _read_manifest(manifest_path)
+        ours = {f for entry in manifest.values() for f in entry["files"]}
+
+        # Plan everything and check it before a single file is written, so a
+        # refusal leaves the folder exactly as it was.
+        root = self.root.resolve()
         used: set[str] = set()
+        plan = []  # (name, item, [(source, target), ...])
         for item in items:
-            name, n = item["name"], 2
+            base = slug(item["name"])  # a plain file stem: it can never leave the folder
+            name, n = base, 2
             while name in used:
-                name, n = f"{item['name']}_{n}", n + 1
+                name, n = f"{base}_{n}", n + 1
             used.add(name)
-            files = []
-            for i, src in enumerate(item.get("files") or [], start=1):
-                stem = name if len(item["files"]) == 1 else f"{name}_{i}"
-                target = dest / f"{stem}.{fmt}"
+            sources = item.get("files") or []
+            pairs = []
+            for i, src in enumerate(sources, start=1):
+                target = dest / f"{name if len(sources) == 1 else f'{name}_{i}'}.{fmt}"
                 source = Path(src).resolve()
-                if source.suffix != ".wav" or self.root.resolve() not in source.parents:
+                if source.suffix != ".wav" or root not in source.parents or target.parent != dest:
                     raise RuntimeError(tr("Not exported: {file} is not part of the library.", file=source.name))
-                if target.exists() and target.name not in ours:
+                if (target.exists() or target.is_symlink()) and target.name not in ours:
                     raise RuntimeError(tr("Not exported: {file} already exists there and was not made by "
                                           "Sound Workshop. Move it or choose another folder.", file=target.name))
-                if fmt == "wav":
-                    shutil.copyfile(src, target)
-                else:
-                    _convert(src, target)
-                files.append(target.name)
-            recipe = item.get("recipe") or {}
-            kind = recipe.get("kind") or ("loop" if item["type"] == "music" else "one-shot")
-            if len(files) > 1:
-                kind = "set"
-            gain = recipe.get("gain")
-            manifest[name] = {"files": files, "kind": kind,
-                              "gain": round(float(gain), 2) if isinstance(gain, (int, float)) else 0.8}
-        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+                pairs.append((source, target))
+            plan.append((name, item, pairs))
+
+        written: list[Path] = []
+        try:
+            for name, item, pairs in plan:
+                for source, target in pairs:
+                    if target.is_symlink():
+                        target.unlink()  # never write through a link to somewhere else
+                    fresh = not target.exists()
+                    if fmt == "wav":
+                        shutil.copyfile(source, target)
+                    else:
+                        _convert(str(source), target)
+                    if fresh:
+                        written.append(target)
+                recipe = item.get("recipe") or {}
+                kind = recipe.get("kind") or ("loop" if item["type"] == "music" else "one-shot")
+                gain = recipe.get("gain")
+                manifest[name] = {"files": [t.name for _, t in pairs], "kind": "set" if len(pairs) > 1 else kind,
+                                  "gain": round(float(gain), 2) if isinstance(gain, (int, float)) else 0.8}
+            manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        except BaseException:
+            for path in written:  # a half-finished export would block the retry
+                path.unlink(missing_ok=True)
+            raise
         return manifest_path
+
+
+def _read_manifest(path: Path) -> dict:
+    """An existing Sound Workshop manifest, or {} when there is none.
+
+    Other tools also call their file manifest.json (web apps, browser
+    extensions). One that does not have our shape is left alone: we refuse
+    rather than rewrite somebody else's file.
+    """
+    if not path.exists() and not path.is_symlink():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        ok = (not path.is_symlink() and isinstance(data, dict) and all(
+            isinstance(v, dict) and isinstance(v.get("files"), list) and all(isinstance(f, str) for f in v["files"])
+            and "kind" in v for v in data.values()))
+    except (OSError, ValueError):
+        ok = False
+    if not ok:
+        raise RuntimeError(tr("Not exported: the manifest.json in that folder was not made by Sound Workshop. "
+                              "Choose another folder."))
+    return data
 
 
 def _convert(src: str, target: Path) -> None:

@@ -24,13 +24,23 @@ from .i18n import tr
 
 SANDBOX = "/usr/bin/sandbox-exec"
 _RUNNER = """\
+import resource
 import sys
+for limit, value in ((resource.RLIMIT_CPU, int(sys.argv[4])), (resource.RLIMIT_FSIZE, 128 * 1024 * 1024)):
+    try:  # cap CPU seconds and the size of any file it writes into its scratch folder
+        resource.setrlimit(limit, (value, value))
+    except (ValueError, OSError):
+        pass
 import numpy as np
 import scipy
 import scipy.signal
 ns = {"np": np, "numpy": np, "scipy": scipy}
 exec(compile(open(sys.argv[1], encoding="utf-8").read(), "sound_code", "exec"), ns)
+if not callable(ns.get("render")):
+    raise SystemExit("the code must define a function render(sr)")
 x = np.asarray(ns["render"](int(sys.argv[3])), dtype=np.float64)
+if x.size > int(sys.argv[3]) * 120:
+    raise SystemExit("render(sr) returned more than 120 seconds of audio")
 if x.ndim > 1:
     x = x.mean(axis=0 if x.shape[0] < x.shape[-1] else -1)
 np.save(sys.argv[2], x)
@@ -78,16 +88,21 @@ def run_code(code: str, kind: str = "one-shot", gain: float = 0.85, timeout: flo
         (job / "sound.py").write_text(code, encoding="utf-8")
         (job / "runner.py").write_text(_RUNNER, encoding="utf-8")
         cmd = [SANDBOX, "-p", sandbox_profile(str(job)), sys.executable, "-I", str(job / "runner.py"),
-               str(job / "sound.py"), str(job / "out.npy"), str(SR)]
+               str(job / "sound.py"), str(job / "out.npy"), str(SR), str(int(timeout))]
         env = {"PATH": "/usr/bin:/bin", "HOME": str(job), "TMPDIR": str(job)}  # nothing inherited
+        log = job / "stderr.log"  # a file, so chatty code cannot fill this process's memory
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=job, env=env)
+            with open(log, "wb") as err:
+                proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=err, timeout=timeout, cwd=job, env=env)
         except subprocess.TimeoutExpired:
             raise RecipeError(tr("The code did not finish in {n} seconds.", n=int(timeout)))
-        if proc.returncode != 0 or not (job / "out.npy").exists():
-            last = (proc.stderr.strip().splitlines() or [tr("unknown error")])[-1][:300]
-            raise RecipeError(tr("The code failed: {error}", error=last))
-        x = np.load(job / "out.npy")
+        out = job / "out.npy"
+        if proc.returncode != 0 or not out.is_file() or out.is_symlink():
+            with open(log, "rb") as err:
+                err.seek(max(0, log.stat().st_size - 2000))
+                tail = err.read().decode("utf-8", "replace").strip().splitlines()
+            raise RecipeError(tr("The code failed: {error}", error=(tail or [tr("unknown error")])[-1][:300]))
+        x = np.load(out, allow_pickle=False)
     finally:
         shutil.rmtree(job, ignore_errors=True)
     if x.ndim != 1 or len(x) == 0 or not np.all(np.isfinite(x)):

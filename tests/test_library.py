@@ -68,10 +68,84 @@ def test_export_only_copies_library_audio_and_never_clobbers_foreign_files(tmp_p
     (out / "coin.wav").unlink()
     lib.export([item], out)
     lib.export([item], out)  # replacing our own earlier export is fine
-    (out / "manifest.json").write_text("[1, 2]")  # a foreign manifest of another shape does not crash us
+    (out / "manifest.json").write_text("[1, 2]")  # a manifest that is not ours is refused, not rewritten
     with pytest.raises(RuntimeError):
         lib.export([item], out)
+    assert (out / "manifest.json").read_text() == "[1, 2]"
+    (out / "manifest.json").unlink()
     secret = tmp_path / "secret.wav"
     secret.write_text("x")
     with pytest.raises(RuntimeError):
         lib.export([{**item, "name": "leak", "files": [str(secret)]}], tmp_path / "other")
+
+
+def _sound(lib, name="coin"):
+    x = np.sin(np.linspace(0, 100, 4410))
+    return lib.add("sfx", {"name": name, "layers": []}, [x])
+
+
+def test_a_tampered_item_cannot_name_its_way_out_or_point_at_other_files(tmp_path):
+    lib = library.Library(tmp_path / "lib")
+    item = _sound(lib)
+    outside = tmp_path / "private.wav"
+    outside.write_text("not library audio")
+    path = lib.root / item["id"] / "item.json"
+    data = json.loads(path.read_text())
+    data.update(name="../../escaped", files=[str(outside), *data["files"], "relative.wav"], recipe="nope")
+    path.write_text(json.dumps(data))
+    loaded = lib.get(item["id"])
+    assert loaded["name"] == "escaped" and loaded["files"] == item["files"] and loaded["recipe"] == {}
+    out = tmp_path / "game" / "audio"
+    lib.export([loaded], out)
+    assert sorted(p.name for p in out.iterdir()) == ["escaped.wav", "manifest.json"]
+    assert not (tmp_path / "escaped.wav").exists()
+
+
+def test_export_does_not_write_through_symlinks(tmp_path):
+    import pytest
+    lib = library.Library(tmp_path / "lib")
+    item = _sound(lib)
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep me")
+    out = tmp_path / "game"
+    out.mkdir()
+    (out / "coin.wav").symlink_to(victim)          # a link nobody listed: refuse
+    with pytest.raises(RuntimeError):
+        lib.export([item], out)
+    (out / "coin.wav").unlink()
+    (out / "manifest.json").symlink_to(victim)     # a linked manifest is never ours
+    with pytest.raises(RuntimeError):
+        lib.export([item], out)
+    (out / "manifest.json").unlink()
+    (out / "manifest.json").write_text(json.dumps({"coin": {"files": ["coin.wav"], "kind": "one-shot"}}))
+    (out / "coin.wav").symlink_to(victim)          # listed, but a link: replace the link, not its target
+    lib.export([item], out)
+    assert victim.read_text() == "keep me" and not (out / "coin.wav").is_symlink()
+
+
+def test_a_refused_export_leaves_nothing_behind_and_can_be_retried(tmp_path):
+    import pytest
+    lib = library.Library(tmp_path / "lib")
+    first, second = _sound(lib, "alpha"), _sound(lib, "beta")
+    out = tmp_path / "game"
+    out.mkdir()
+    (out / "beta.wav").write_text("the user's own file")
+    with pytest.raises(RuntimeError):
+        lib.export([first, second], out)
+    assert sorted(p.name for p in out.iterdir()) == ["beta.wav"]   # alpha was not left half-exported
+    (out / "beta.wav").unlink()
+    lib.export([first, second], out)
+    assert sorted(p.name for p in out.iterdir()) == ["alpha.wav", "beta.wav", "manifest.json"]
+
+
+def test_a_foreign_manifest_is_left_alone(tmp_path):
+    import pytest
+    lib = library.Library(tmp_path / "lib")
+    item = _sound(lib)
+    out = tmp_path / "webapp"
+    out.mkdir()
+    foreign = json.dumps({"name": "My PWA", "manifest_version": 3, "icons": []})
+    (out / "manifest.json").write_text(foreign)
+    with pytest.raises(RuntimeError):
+        lib.export([item], out)
+    assert (out / "manifest.json").read_text() == foreign and not (out / "coin.wav").exists()

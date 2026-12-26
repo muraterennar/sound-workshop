@@ -44,6 +44,11 @@ def tool(fn):
             return fn(*args, **kwargs)
         except (engine.RecipeError, voice.VoiceError, ValueError, RuntimeError, OSError) as e:
             raise ToolError(str(e)) from e
+        except (TypeError, AttributeError, KeyError, IndexError) as e:
+            # A recipe with the wrong shape (a string where an object belongs, say):
+            # the caller wrote it, so tell the caller in words it can act on.
+            raise ToolError(f"Invalid input ({type(e).__name__}: {e}). Check the shapes against "
+                            "recipe_reference.") from e
     return server.tool()(wrapper)
 
 
@@ -148,8 +153,12 @@ def make_sound(recipe: dict[str, Any], takes: int = 1, group: str = "", request:
     varied takes (use 3-4 for kind "set": footsteps, hits, coins). group: a tag such
     as the game's name. request: the user's own words, kept with the sound.
     Returns id, absolute WAV paths and a numeric analysis of the first take."""
+    if not isinstance(recipe, dict):
+        raise ValueError("recipe must be a JSON object")
     kind_of = "music" if engine.is_music(recipe) else "sfx"
-    if kind_of == "sfx" and recipe.get("kind") == "set" and takes < 2:
+    if kind_of == "music":
+        takes = 1  # takes vary an effect's layers; a tune would come out identical each time
+    elif recipe.get("kind") == "set" and takes < 2:
         takes = 3
     audios = _render(kind_of, recipe, takes)
     return _summary(_lib().add(kind_of, recipe, audios, request=request, group=group), audios)
@@ -162,8 +171,11 @@ def make_voice(title: str, lines: list[dict[str, Any]], group: str = "", request
     lines: [{speaker, voice, text, rate, pitch, effect, pause_after}] - see
     recipe_reference("voice"). `voice` must be a name from list_voices whose
     locale matches the language of `text`."""
+    if not isinstance(lines, list) or not all(isinstance(l, dict) for l in lines):
+        raise ValueError("lines must be a list of objects like {speaker, voice, text}")
     installed = {v["name"] for v in voice.list_voices()}
-    unknown = sorted({str(l.get("voice")) for l in lines if l.get("voice") not in installed})
+    # an empty voice means the system default; anything named must exist
+    unknown = sorted({str(l["voice"]) for l in lines if l.get("voice") and l["voice"] not in installed})
     if unknown:
         raise ValueError(f"Voices not installed: {', '.join(unknown)}. Call list_voices.")
     story = {"title": title, "lines": lines}
@@ -257,9 +269,16 @@ def export_sounds(sound_ids: list[str], destination: str, format: str = "wav") -
     if not dest.is_absolute():
         raise ValueError("destination must be an absolute path")
     dest = dest.resolve()
-    if dest in (Path("/"), Path.home().resolve()) or not dest.parent.is_dir() or len(dest.parts) < 4:
-        raise ValueError("destination must be a folder inside a project (for example <project>/assets/sfx) "
-                         "whose parent folder exists; ask the user where their game keeps audio")
+    home = Path.home().resolve()
+    # resolved forms: /etc and /var are links into /private on macOS
+    system = [Path(p) for p in ("/System", "/Library", "/usr", "/bin", "/sbin", "/private/etc", "/private/var/db",
+                                "/private/var/root", "/Applications", "/opt", "/dev", "/cores")] + [home / "Library"]
+    hidden = [part for part in dest.parts if part.startswith(".")]
+    if (dest in (Path("/"), home) or len(dest.parts) < 4 or not dest.parent.is_dir() or hidden
+            or any(dest == s or s in dest.parents for s in system)):
+        raise ValueError("destination must be a normal folder inside the user's game project (for example "
+                         "<project>/assets/sfx) whose parent exists - not a hidden, system or Library folder. "
+                         "Ask the user where their game keeps audio.")
     items = [_find(i) for i in sound_ids]
     manifest = _lib().export(items, dest, format)
     return {"destination": str(dest), "manifest": str(manifest),

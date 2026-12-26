@@ -899,7 +899,7 @@ class MainWindow(QMainWindow):
         self.d_desc.setText("\n".join(l for l in lines if l))
         self._fill_takes()
         self.loop_box.setChecked(str(recipe.get("kind", "")) == "loop")
-        self.take_btn.setVisible(item["type"] in ("sfx", "music"))
+        self.take_btn.setVisible(item["type"] == "sfx")
         if item["type"] == "voice":
             self.pages.setCurrentIndex(1)
             self._fill_lines()
@@ -1197,7 +1197,7 @@ class MainWindow(QMainWindow):
                 row.setData(theme.ITEM_ROLE, dict(item))
 
     def _new_take(self):
-        if self.item is None or self.item["type"] not in ("sfx", "music"):
+        if self.item is None or self.item["type"] != "sfx":
             return
         if len(self.item.get("files") or []) >= 8:
             return self._status(tr("A sound can have at most 8 takes."), True)

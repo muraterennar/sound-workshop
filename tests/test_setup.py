@@ -140,3 +140,34 @@ def test_analysis_tells_a_tone_from_noise_and_flags_faults():
     assert any("silent" in w for w in mcp_server._analysis(np.ones(4410) * 1e-4)["warnings"])
     hit = engine.render({"layers": [{"wave": "modal", "material": "wood", "freq": 300, "duration": 1}]})
     assert mcp_server._analysis(hit)["attack_ms"] < 10
+
+
+def test_free_code_output_is_capped_and_render_must_be_a_function():
+    noisy = "import sys\ndef render(sr):\n    sys.stderr.write('x' * 5_000_000)\n    raise RuntimeError('the real reason')\n"
+    with pytest.raises(engine.RecipeError) as error:
+        freecode.run_code(noisy)
+    assert "the real reason" in str(error.value) and len(str(error.value)) < 500
+    with pytest.raises(engine.RecipeError) as error:
+        freecode.run_code("render = 5  # def render\n")
+    assert "render(sr)" in str(error.value)
+
+
+def test_mcp_tools_turn_bad_shapes_into_readable_errors_and_limit_destinations(tmp_path, monkeypatch):
+    from mcp.server.mcpserver.exceptions import ToolError
+    from sound_workshop import mcp_server
+    monkeypatch.setattr(mcp_server, "_lib", lambda: __import__("sound_workshop.library").library.Library(tmp_path / "lib"))
+    for bad in ({"tracks": {"not": "a list"}}, {"tracks": [{"instrument": {}, "notes": 5}]}, "a string", {"layers": [5]}):
+        with pytest.raises(ToolError):
+            mcp_server.make_sound(bad)
+    with pytest.raises(ToolError):
+        mcp_server.make_voice("t", ["not an object"])
+    music = {"type": "music", "bpm": 120, "tracks": [{"notes": "C4:1"}]}
+    assert len(mcp_server.make_sound(music, takes=4)["paths"]) == 1
+    made = mcp_server.make_sound({"name": "blip", "layers": [{"wave": "sine", "duration": 0.1}]})
+    home = Path.home()
+    for dest in ("/", str(home), str(home / ".ssh"), str(home / "Library" / "LaunchAgents"), "/etc/sounds",
+                 str(tmp_path / "missing_parent" / "sfx"), str(tmp_path / ".hidden")):
+        with pytest.raises(ToolError):
+            mcp_server.export_sounds([made["id"]], dest)
+    out = mcp_server.export_sounds([made["id"]], str(tmp_path / "game_audio"))
+    assert out["files"] == ["blip.wav"]

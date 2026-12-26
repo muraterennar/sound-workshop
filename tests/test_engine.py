@@ -156,3 +156,21 @@ def test_models_work_as_music_instruments_and_reject_unknown_materials():
     assert abs(len(x) / SR - 2.0) < 0.01
     with pytest.raises(engine.RecipeError):
         engine.render({"layers": [{"wave": "modal", "material": "cheese", "duration": 1}]})
+
+
+def test_empty_music_tracks_give_a_recipe_error_not_a_crash():
+    with pytest.raises(engine.RecipeError):
+        engine.render({"tracks": [{"notes": ""}]})
+    with pytest.raises(engine.RecipeError):
+        engine.render({"tracks": [{"name": "a", "notes": "C4"}] * (engine.MAX_TRACKS + 1)})
+    x = engine.render({"type": "music", "bpm": 120, "beats": -8, "tracks": [{"notes": "C4:2"}]})
+    assert abs(len(x) / SR - 1.0) < 0.01  # a nonsense length falls back to the tracks'
+
+
+def test_recipes_cannot_ask_for_unbounded_work():
+    layer = {"wave": "sine", "duration": 0.01}
+    engine.render({"layers": [layer] * engine.MAX_LAYERS})
+    with pytest.raises(engine.RecipeError):
+        engine.render({"layers": [layer] * (engine.MAX_LAYERS + 1)})
+    with pytest.raises(engine.RecipeError):
+        engine.render({"tracks": [{"notes": " ".join(["C4:0.01"] * (engine.MAX_EVENTS + 1))}]})

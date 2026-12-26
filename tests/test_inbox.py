@@ -79,3 +79,16 @@ def test_runner_does_not_fail_a_request_someone_else_took_over(tmp_path, monkeyp
     final = runner.run([sys.executable, "-c", "pass", "{prompt}"], ours, box)
     assert final["status"] == inbox.WORKING
     assert inbox.STALE_AFTER == 0 and runner.TIMEOUT * 2 <= 45 * 60
+
+
+def test_only_one_process_takes_over_a_stale_claim(tmp_path, monkeypatch):
+    import json
+    box = inbox.Inbox(tmp_path)
+    abandoned = box.claim(box.add("abandoned")["id"])
+    path = box._path(abandoned["id"])   # claimed long ago and never finished
+    path.write_text(json.dumps({**abandoned, "updated": abandoned["updated"] - inbox.STALE_AFTER - 60}))
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(inbox.Inbox(tmp_path).claim())) for _ in range(12)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len([r for r in results if r]) == 1

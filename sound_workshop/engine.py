@@ -20,6 +20,11 @@ from .i18n import tr
 SR = 44100
 MAX_SFX_SECONDS = 60.0
 MAX_MUSIC_SECONDS = 180.0
+# A recipe is a few bytes per layer but a layer is megabytes of audio, so the
+# counts are bounded: nothing reasonable comes near these.
+MAX_LAYERS = 48
+MAX_TRACKS = 24
+MAX_EVENTS = 6000
 NOISES = ("noise", "pink", "brown")
 # Physical-model sources: they make their own decay and texture, so they sound
 # far less "synth" than a plain oscillator for struck, plucked and granular things.
@@ -382,15 +387,18 @@ def render_sfx(recipe: dict, seed: int | None = None) -> np.ndarray:
     rng = np.random.default_rng(int(seed if seed is not None else _num(recipe, "seed", 0)))
     ts = _clamp(_num(recipe, "time_scale", 1.0), 0.1, 10.0)
     transpose = _num(recipe, "transpose", 0.0)
-    rendered = []
-    for layer in layers:
-        start = _clamp(_num(layer, "start", 0.0) * ts, 0.0, MAX_SFX_SECONDS)
-        rendered.append((int(start * SR), render_layer(layer, rng, transpose=transpose, time_scale=ts)))
-    total = min(max(s + len(a) for s, a in rendered), int(MAX_SFX_SECONDS * SR))
-    mix = np.zeros(total)
-    for s, a in rendered:
-        a = a[:max(0, total - s)]
-        mix[s:s + len(a)] += a
+    if len(layers) > MAX_LAYERS:
+        raise RecipeError(tr("Too many layers: {n} (at most {max}). Use fewer, or split it into several sounds.",
+                             n=len(layers), max=MAX_LAYERS))
+    limit = int(MAX_SFX_SECONDS * SR)
+    mix = np.zeros(0)
+    for layer in layers:  # mixed in as it is rendered, so only one layer is ever held
+        start = int(_clamp(_num(layer, "start", 0.0) * ts, 0.0, MAX_SFX_SECONDS) * SR)
+        audio = render_layer(layer, rng, transpose=transpose, time_scale=ts)[:max(0, limit - start)]
+        if start + len(audio) > len(mix):
+            mix = np.pad(mix, (0, start + len(audio) - len(mix)))
+        mix[start:start + len(audio)] += audio
+    total = len(mix)
     mix = apply_effects(mix, recipe.get("effects"), rng)
     loop = str(recipe.get("kind", "one-shot")).lower() == "loop"
     if loop:
@@ -488,43 +496,47 @@ def render_music(recipe: dict, seed: int | None = None) -> np.ndarray:
     tracks = [t for t in recipe.get("tracks") or [] if isinstance(t, dict)]
     if not tracks:
         raise RecipeError(tr("The music recipe has no tracks."))
+    if len(tracks) > MAX_TRACKS:
+        raise RecipeError(tr("Too many tracks: {n} (at most {max}).", n=len(tracks), max=MAX_TRACKS))
     rng = np.random.default_rng(int(seed if seed is not None else _num(recipe, "seed", 0)))
     bpm = _clamp(_num(recipe, "bpm", 120.0) / _clamp(_num(recipe, "time_scale", 1.0), 0.25, 4.0), 30, 320)
     beat = 60.0 / bpm
     transpose = _num(recipe, "transpose", 0.0)
 
     plans = []  # (track, events[(beat, what to play)], length in beats)
-    for tr in tracks:
-        if str(tr.get("type", "")).lower() == "drums" or "patterns" in tr:
-            spb = _clamp(_num(tr, "steps_per_beat", 4), 1, 12)
+    for track in tracks:
+        if str(track.get("type", "")).lower() == "drums" or "patterns" in track:
+            spb = _clamp(_num(track, "steps_per_beat", 4), 1, 12)
             events, length = [], 0.0
-            for drum, pattern in (tr.get("patterns") or {}).items():
+            for drum, pattern in (track.get("patterns") or {}).items():
                 pattern = re.sub(r"[\s|]", "", str(pattern))
                 length = max(length, len(pattern) / spb)
                 events += [(i / spb, ("drum", drum, _VELOCITY[ch]))
                            for i, ch in enumerate(pattern) if ch in _VELOCITY]
         else:
             events, length = [], 0.0
-            for freqs, beats in parse_notes(str(tr.get("notes", ""))):
+            for freqs, beats in parse_notes(str(track.get("notes", ""))):
                 events += [(length, ("note", fq, beats)) for fq in freqs]
                 length += beats
         if length > 0:
-            plans.append((tr, events, length))
+            plans.append((track, events, length))
     if not plans:
         raise RecipeError(tr("The tracks in the music recipe are empty."))
+    if sum(len(events) for _, events, _ in plans) > MAX_EVENTS:
+        raise RecipeError(tr("Too many notes: at most {max} notes and drum hits in one piece.", max=MAX_EVENTS))
 
-    total_beats = _num(recipe, "beats", 0.0) or max(p[2] for p in plans)
+    total_beats = max(0.0, _num(recipe, "beats", 0.0)) or max(p[2] for p in plans)
     total_beats = min(total_beats, MAX_MUSIC_SECONDS / beat)
     loop_len = int(total_beats * beat * SR)
     tail = int(4.0 * SR)
     mix = np.zeros(loop_len + tail)
     drum_cache: dict[str, np.ndarray] = {}
 
-    for tr, events, length in plans:
+    for track, events, length in plans:
         buf = np.zeros(loop_len + tail)
-        inst = tr.get("instrument") if isinstance(tr.get("instrument"), dict) else {}
+        inst = track.get("instrument") if isinstance(track.get("instrument"), dict) else {}
         release = _num(inst, "release", 0.1)
-        repeats = int(np.ceil(total_beats / length)) if tr.get("repeat", True) else 1
+        repeats = int(np.ceil(total_beats / length)) if track.get("repeat", True) else 1
         for rep in range(repeats):
             for at, ev in events:
                 pos_beats = rep * length + at
@@ -538,11 +550,11 @@ def render_music(recipe: dict, seed: int | None = None) -> np.ndarray:
                 else:
                     _add(buf, pos, render_layer(inst, rng, freq=ev[1], transpose=transpose,
                                                 duration=ev[2] * beat + release))
-        fx = tr.get("effects")
+        fx = track.get("effects")
         if isinstance(fx, dict):
             buf = apply_effects(buf, fx, rng)[:loop_len + tail]
             buf = np.pad(buf, (0, loop_len + tail - len(buf)))
-        mix += buf * _clamp(_num(tr, "volume", 0.7), 0.0, 2.0)
+        mix += buf * _clamp(_num(track, "volume", 0.7), 0.0, 2.0)
 
     mix = apply_effects(mix, recipe.get("effects"), rng)
     loop = str(recipe.get("kind", "loop")).lower() == "loop"

@@ -11,6 +11,8 @@ server (separate processes) share them without a daemon.
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import time
@@ -34,7 +36,8 @@ class Inbox:
         return self.root / f"{Path(request_id).name}.json"
 
     def _write(self, req: dict) -> dict:
-        tmp = self._path(req["id"]).with_suffix(".tmp")
+        # a private temp name: the app and several assistants may write the same request at once
+        tmp = self._path(req["id"]).with_suffix(f".{uuid.uuid4().hex}.tmp")
         tmp.write_text(json.dumps(req, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, self._path(req["id"]))  # atomic: the other process never sees half a file
         return req
@@ -65,29 +68,33 @@ class Inbox:
         for old in finished[:-KEEP]:
             self._path(old["id"]).unlink(missing_ok=True)
 
-    def _lock(self, request_id: str) -> Path:
-        return self._path(request_id).with_suffix(".claim")
+    @contextlib.contextmanager
+    def _locked(self):
+        """One queue-wide lock (flock works across processes and threads), so that
+        reading a request's state and changing it happen as one step."""
+        with open(self.root / ".lock", "w") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
 
     def claim(self, request_id: str | None = None) -> dict | None:
         """Mark the given (or the oldest pending) request as being worked on.
 
-        The app and any number of assistants run in separate processes, so the
-        claim is an exclusively created lock file: exactly one caller gets it.
+        The app and any number of assistants run in separate processes; under the
+        lock exactly one of them sees a request as free and takes it. That also
+        covers a claim that went stale: once one caller has taken it over, the
+        others read it as freshly claimed.
         """
-        now = time.time()
-        for req in self.all():
-            stale = req["status"] == WORKING and now - req.get("updated", 0) > STALE_AFTER
-            if request_id not in (None, req["id"]) or not (req["status"] == PENDING or stale):
-                continue
-            lock = self._lock(req["id"])
-            if stale:
-                lock.unlink(missing_ok=True)
-            try:
-                os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            except FileExistsError:
-                continue  # someone else took it between our read and now
-            req.update(status=WORKING, updated=now, claim=uuid.uuid4().hex)
-            return self._write(req)
+        with self._locked():
+            now = time.time()
+            for req in self.all():
+                stale = req["status"] == WORKING and now - req.get("updated", 0) > STALE_AFTER
+                if request_id not in (None, req["id"]) or not (req["status"] == PENDING or stale):
+                    continue
+                req.update(status=WORKING, updated=now, claim=uuid.uuid4().hex)
+                return self._write(req)
         return None
 
     def wait(self, timeout: float = 50.0, poll: float = 0.5) -> dict | None:
@@ -101,17 +108,16 @@ class Inbox:
 
     def finish(self, request_id: str, sound_ids: list[str] | None = None, note: str = "",
                failed: bool = False) -> dict:
-        req = self.get(request_id)
-        if req is None:
-            raise ValueError(f"No request with id {request_id!r}.")
-        req.update(status=FAILED if failed else DONE, sound_ids=list(sound_ids or []), note=note.strip(),
-                   updated=time.time())
-        self._lock(request_id).unlink(missing_ok=True)
-        return self._write(req)
+        with self._locked():
+            req = self.get(request_id)
+            if req is None:
+                raise ValueError(f"No request with id {request_id!r}.")
+            req.update(status=FAILED if failed else DONE, sound_ids=list(sound_ids or []), note=note.strip(),
+                       updated=time.time())
+            return self._write(req)
 
     def remove(self, request_id: str) -> None:
         self._path(request_id).unlink(missing_ok=True)
-        self._lock(request_id).unlink(missing_ok=True)
 
 
 def prompt_for(req: dict) -> str:
