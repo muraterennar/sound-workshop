@@ -161,6 +161,23 @@ Speech is read by the voice each line names. Three kinds work side by side:
   `voices/`: `{"locale": "tr_TR", "command": "my-tts --text {text} --out {out}"}`.
   The command must write a WAV file to `{out}`; `{rate}` is also available.
 
+### Emotion
+
+Each line has an `emotion` (neutral, calm, happy, excited, sad, angry, scared,
+tired, whisper) and an `intensity` from 0 to 1. It changes the pace, the pitch,
+the level, the pause after the line and the colour of the voice: breath for a
+whisper, a tremble for fear, a pushed edge for anger, a duller tone for sadness.
+Your assistant sets it line by line; when you write lines yourself, put it after
+the speaker — `Cashier (angry): We are closing.` — or choose one for the scene.
+
+This is delivery, not acting: a light engine cannot cry or laugh. For that, plug
+in a speech model that performs emotions. A `.voice.json` command may use
+`{emotion}` and `{intensity}`, and `{reference}`, which is the path of a short
+clip of the voice in that emotion if you have put one at
+`voices/<voice>/<emotion>.wav` (falling back to `neutral.wav`). An engine that
+takes `{emotion}` is left to perform it; nothing is added on top. Only clone a
+voice you own or have clear permission to use.
+
 Every voice has its own licence. Some downloadable voices do not allow
 commercial use (the Turkish `tr_TR-dfki-medium` is CC BY-NC-SA, for example), so
 read a voice's card before shipping it in a game you sell; the dialog links to it.
@@ -216,8 +233,8 @@ human scream; for those you still want recorded or AI-generated audio.
 
 - macOS only.
 - Synthesized, mono, 44.1 kHz.
-- Speech is clear rather than acted: the built-in voices are robotic, voice models
-  are natural but not emotional.
+- Speech is delivered rather than acted: emotions change pace, pitch and colour,
+  but a light engine does not laugh or cry.
 - The assistant cannot hear the result; the final judgement is your ear.
 
 ## Contributing

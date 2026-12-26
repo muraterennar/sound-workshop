@@ -90,8 +90,10 @@ Say once, at the start, that you are listening and how to stop you.
 first and prefer `quality` "neural" (voice models the user added), then
 "enhanced"; "standard" macOS voices are robotic. The voice's locale must match
 the text's language or the words come out mangled. When a language has a single voice, tell characters
-apart with `pitch` and `effect`. Never put stage directions in `text` — they are
-read aloud.
+apart with `pitch` and `effect`. Give every line the `emotion` and `intensity` the
+character has at that moment, and let them change through the scene: that is the
+difference between a scene that is performed and one that is read out. Never put
+stage directions in `text` — they are read aloud.
 
 ## When it is not this skill
 

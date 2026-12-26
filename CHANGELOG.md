@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 0.6.0 — 2026-12-26
+
+Scenes that are delivered, not read out.
+
+- **Emotion and intensity.** Every spoken line can carry an emotion (neutral,
+  calm, happy, excited, sad, angry, scared, tired, whisper) and how strongly. It
+  changes pace, pitch, level, the pause after the line and the colour of the
+  voice: breath for a whisper, a tremble for fear, compression and edge for
+  anger, a duller tone for sadness. Neural voices also vary their melody and
+  timing more or less freely. Assistants set it per line; when you write lines
+  yourself, `Cashier (angry): We are closing.` works, in your own language too.
+- **Engines that act.** A speech program plugged in through `.voice.json` now
+  receives `{emotion}`, `{intensity}` and `{reference}` — a clip of the voice in
+  that emotion from `voices/<voice>/<emotion>.wav` — and is left to perform.
+- Lines are joined with short fades, so there are no clicks between them.
+- The voice table has Emotion and Intensity columns and keeps the text readable.
+
 ## 0.5.0 — 2026-12-26
 
 Speech that does not sound robotic.

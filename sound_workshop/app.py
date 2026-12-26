@@ -41,7 +41,11 @@ LAYER_COLS = [("wave", N_("Wave")), ("start", N_("Start")), ("duration", N_("Len
 LAYER_CHOICES = {"wave": list(engine.WAVES), "filter": ["none", "lowpass", "highpass", "bandpass"],
                  "material": ["", *engine.MATERIALS]}
 LINE_COLS = [("speaker", N_("Speaker")), ("voice", N_("Read by")), ("text", N_("Text")), ("rate", N_("Rate")),
-             ("pitch", N_("Pitch")), ("effect", N_("Effect")), ("pause_after", N_("Pause (s)"))]
+             ("pitch", N_("Pitch")), ("emotion", N_("Emotion")), ("intensity", N_("Intensity")),
+             ("effect", N_("Effect")), ("pause_after", N_("Pause (s)"))]
+EMOTION_LABEL = {"neutral": N_("Neutral"), "calm": N_("Calm"), "happy": N_("Happy"), "excited": N_("Excited"),
+                 "sad": N_("Sad"), "angry": N_("Angry"), "scared": N_("Scared"), "tired": N_("Tired"),
+                 "whisper": N_("Whisper")}
 MUSIC_STYLES = {"chiptune": N_("Chiptune (8-bit)"), "ambient": N_("Ambient pad"), "drone": N_("Drone"),
                 "lofi": N_("Lo-fi")}
 VOICE_LANGUAGES = {"en": N_("English"), "tr": N_("Turkish"), "de": N_("German")}
@@ -241,6 +245,9 @@ class MainWindow(QMainWindow):
         form = QFormLayout()
         self.voc_lang = _combo(VOICE_LANGUAGES, i18n.language())
         self.voc_effect = _combo({"": N_("Any"), **{e: e for e in voice.EFFECTS}})
+        self.voc_emotion = _combo({"": N_("Any"), **EMOTION_LABEL})
+        self.voc_emotion.setToolTip(tr("How the lines are delivered. To give one line its own emotion, write it "
+                                       "after the speaker: Cashier (angry): We are closing."))
         self.voc_text = self._request_box(
             tr("Describe the scene, or write the lines as Speaker: text.\n"
                "Cashier: We are closing.\nCustomer: I wanted one more thing."))
@@ -259,6 +266,7 @@ class MainWindow(QMainWindow):
         vbox.addWidget(self.voc_more, 0, Qt.AlignLeft)
         self.voc_lang.currentIndexChanged.connect(self._show_voices)
         form.addRow(tr("Language"), self.voc_lang)
+        form.addRow(tr("Emotion"), self.voc_emotion)
         form.addRow(tr("Effect"), self.voc_effect)
         tabs.addTab(self._tab(
             tr("Describe a scene and your assistant writes and casts it, or write the lines yourself. "
@@ -425,6 +433,7 @@ class MainWindow(QMainWindow):
         voices = [v["name"] for v in self._voices_for_language()]
         self._send_request(self.voc_text.toPlainText(), "voice scene", options=self._chosen(
             language=VOICE_LANGUAGES[self.voc_lang.currentData()], effect=self.voc_effect.currentData(),
+            emotion=self.voc_emotion.currentData(),
             installed_voices=", ".join(voices[:12])))
 
     def _ask_game(self):
@@ -968,7 +977,8 @@ class MainWindow(QMainWindow):
         voc = QWidget()
         vl = QVBoxLayout(voc)
         vl.setContentsMargins(0, 0, 0, 0)
-        vl.addWidget(_label(tr("Pitch is in semitones (−4 deeper, +3 lighter). Press “Read again” after a change."),
+        vl.addWidget(_label(tr("Pitch is in semitones (−4 deeper, +3 lighter); intensity runs from 0 to 1. Press "
+                               "“Read again” after a change."),
                             "muted", True))
         vl.addWidget(self.lines, 1)
         vl.addLayout(vrow)
@@ -1299,7 +1309,8 @@ class MainWindow(QMainWindow):
         t.setHorizontalHeaderLabels([tr(c[1]) for c in LINE_COLS])
         t.setRowCount(len(lines))
         names = [v["name"] for v in self.voices]
-        defaults = {"rate": 175, "pitch": 0, "pause_after": 0.3, "effect": "none"}
+        defaults = {"rate": 175, "pitch": 0, "pause_after": 0.3, "effect": "none", "emotion": "neutral",
+                    "intensity": 0.6}
         for i, line in enumerate(lines):
             for j, (key, _) in enumerate(LINE_COLS):
                 v = line.get(key, defaults.get(key, ""))
@@ -1307,14 +1318,19 @@ class MainWindow(QMainWindow):
                     t.setCellWidget(i, j, _combo(names if v in names else [str(v), *names], str(v)))
                 elif key == "effect":
                     t.setCellWidget(i, j, _combo(list(voice.EFFECTS), str(v)))
+                elif key == "emotion":
+                    t.setCellWidget(i, j, _combo(EMOTION_LABEL, str(v) if str(v) in EMOTION_LABEL else "neutral"))
                 else:
                     t.setItem(i, j, QTableWidgetItem(f"{v:g}" if isinstance(v, float) else str(v)))
         t.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
-        for j, width in enumerate([92, 104, 0, 52, 56, 108, 76]):
+        widths = [84, 116, 0, 46, 50, 98, 66, 92, 62]
+        for j, width in enumerate(widths):
             if width:
                 t.setColumnWidth(j, width)
-        t.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
-        t.horizontalHeader().setMinimumSectionSize(48)
+        # The text is what people read and edit: it takes the room that is left but never less
+        # than a readable width, and the table scrolls sideways when the window is narrow.
+        t.horizontalHeader().setMinimumSectionSize(44)
+        t.setColumnWidth(2, max(240, t.viewport().width() - sum(widths)))
 
     def _read_lines(self) -> list[dict]:
         out = []
@@ -1324,7 +1340,7 @@ class MainWindow(QMainWindow):
                 w = self.lines.cellWidget(i, j)
                 cell = self.lines.item(i, j)
                 text = w.currentData() if w else (cell.text() if cell else "")
-                if key in ("rate", "pitch", "pause_after"):
+                if key in ("rate", "pitch", "pause_after", "intensity"):
                     try:
                         line[key] = float(str(text).replace(",", ".") or 0)
                     except ValueError:
@@ -1348,7 +1364,8 @@ class MainWindow(QMainWindow):
             return self._status(str(e), True)
         last = lines[-1] if lines else {"voice": self.voices[0]["name"] if self.voices else ""}
         lines.append({"speaker": last.get("speaker", ""), "voice": last.get("voice", ""), "text": "",
-                      "rate": 175, "pitch": 0, "effect": "none", "pause_after": 0.3})
+                      "rate": 175, "pitch": 0, "emotion": "neutral", "intensity": 0.6, "effect": "none",
+                      "pause_after": 0.3})
         self.recipe["lines"] = lines
         self._fill_lines()
 
@@ -1503,7 +1520,9 @@ class MainWindow(QMainWindow):
         if not names:
             return self._status(tr("No voice is installed for this language."), True)
         text = self.voc_text.toPlainText()
-        story = presets.scene(text, names[:4], self.voc_effect.currentData() or "none")
+        typed = {tr(label): key for key, label in EMOTION_LABEL.items()}  # "(kızgın)" works as well as "(angry)"
+        story = presets.scene(text, names[:4], self.voc_effect.currentData() or "none",
+                              emotion=self.voc_emotion.currentData(), emotion_names=typed)
         if not story["lines"]:
             return self._status(tr("Write at least one line first."), True)
         self._generate(tr("Reading…"), "voice", story, text.strip()[:200])

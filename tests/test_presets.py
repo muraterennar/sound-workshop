@@ -32,3 +32,11 @@ def test_scene_gives_each_speaker_a_voice_or_a_pitch():
     assert (lines[3]["voice"], lines[3]["pitch"]) != (lines[0]["voice"], lines[0]["pitch"])
     assert all(l["effect"] == "radio" for l in lines)
     assert presets.scene("", ["V"])["lines"] == []
+
+
+def test_scene_reads_an_emotion_written_after_the_speaker_in_any_supported_word():
+    story = presets.scene("Ann (angry): go\nBob (Kızgın): git\nCy: hm\nDi (whisper): shh\nEd (made up): eh", ["V"],
+                          emotion="sad", emotion_names={"Kızgın": "angry"})
+    assert [(l["speaker"], l["emotion"]) for l in story["lines"]] == [
+        ("Ann", "angry"), ("Bob", "angry"), ("Cy", "sad"), ("Di", "whisper"), ("Ed", "sad")]
+    assert all(l["intensity"] == 0.6 for l in story["lines"]) and story["lines"][0]["text"] == "go"

@@ -165,12 +165,22 @@ lines:[{speaker, voice, text, rate, pitch, effect, pause_after}]
   "enhanced"; "standard" ones are robotic. If a language only has standard
   voices, say once that the user can add natural ones for free from the Voice
   tab of the Sound Workshop window ("Add or manage voices").
+- emotion: neutral | calm | happy | excited | sad | angry | scared | tired | whisper.
+  How the line is delivered: it changes pace, pitch, level, the pause after the
+  line and the colour of the voice (breath for a whisper, a tremble for fear, a
+  pushed edge for anger). This is what stops a scene from sounding read out.
+  Give every line the emotion the character has at that moment, and let it
+  change through the scene; a whole scene in one emotion is flat again.
+- intensity: 0..1, how strongly (0.3 a hint, 0.6 clear, 1.0 extreme). Default 0.6.
 - effect: none | radio | telephone | robot | monster | cave | small
 - pause_after: seconds of silence after the line (0.2-0.6 in dialogue).
 Every line gets a speaker; two characters must not sound the same
 (different voice, or same voice with clearly different pitch); spell out numbers
 and abbreviations as spoken; one or two sentences per line; never write stage
-directions like "(whispering)" into `text` - they would be read aloud.
+directions like "(whispering)" into `text` - they would be read aloud: that is
+what `emotion` is for. Punctuation is also performance: a comma is a breath, an
+ellipsis a hesitation, short sentences are urgent. Write lines the way they are
+said, not the way they are written.
 If the user gave exact lines, keep their wording; only fix what must be spoken
 differently. If they described a scene, write the lines yourself, short and
 playable, the way game barks and dialogue are written.

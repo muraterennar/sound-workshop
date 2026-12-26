@@ -163,6 +163,24 @@ Her repliği, o replikte adı geçen ses okur. Üç tür ses yan yana çalışı
   `ad.voice.json` koy: `{"locale": "tr_TR", "command": "my-tts --text {text} --out {out}"}`.
   Komut `{out}` yoluna bir WAV dosyası yazmalıdır; `{rate}` de kullanılabilir.
 
+### Duygu
+
+Her repliğin bir `emotion` alanı (neutral, calm, happy, excited, sad, angry,
+scared, tired, whisper) ve 0 ile 1 arasında bir `intensity` değeri vardır. Hızı,
+perdeyi, seviyeyi, replikten sonraki duraklamayı ve sesin rengini değiştirir:
+fısıltıda nefes, korkuda titreme, öfkede bastırılmış bir sertlik, hüzünde daha
+mat bir ton. Asistanın bunu replik replik ayarlar; replikleri kendin yazarken
+konuşandan sonra yaz — `Kasiyer (kızgın): Kapatıyoruz.` — ya da sahne için
+bir tane seç.
+
+Bu söyleyiştir, oyunculuk değildir: hafif bir motor ağlayamaz ya da gülemez.
+Bunun için duyguyu canlandıran bir konuşma modeli tak. Bir `.voice.json` komutu
+`{emotion}` ve `{intensity}` alanlarını, ayrıca `{reference}` alanını
+kullanabilir; bu, `voices/<ses>/<duygu>.wav` yoluna koyduysan sesin o duygudaki
+kısa bir klibinin yoludur (yoksa `neutral.wav`). `{emotion}` alan bir motor
+duyguyu kendisi canlandırır; üstüne bir şey eklenmez. Yalnızca kendi sesini ya
+da kullanmak için açık izin aldığın bir sesi klonla.
+
 Her sesin kendi lisansı vardır. İndirilebilir seslerin bazıları ticari kullanıma
 izin vermez (örneğin Türkçe `tr_TR-dfki-medium` CC BY-NC-SA lisanslıdır); satacağın
 bir oyunda kullanmadan önce sesin kartını oku, pencere bağlantısını gösterir.
@@ -211,8 +229,8 @@ ses gerekir.
 
 - Yalnızca macOS.
 - Sesler sentezdir, tek kanallıdır (mono), 44,1 kHz.
-- Seslendirme anlaşılırdır ama oyunculuk yoktur: yerleşik sesler robotiktir, ses
-  modelleri doğaldır ama duygu katmaz.
+- Seslendirme söyleyiştir, oyunculuk değildir: duygular hızı, perdeyi ve rengi
+  değiştirir ama hafif bir motor gülmez ya da ağlamaz.
 - Asistan sonucu dinleyemez; son karar senin kulağındır.
 
 ## Katkı

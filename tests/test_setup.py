@@ -287,3 +287,72 @@ def test_voice_downloads_only_accept_real_voice_names():
     for bad in ("../../somewhere/else", "--data-dir", "tr_TR", "name with spaces"):
         with pytest.raises(voice.VoiceError):
             voice.download_voice(bad)
+
+
+def _tone_voice(tmp_path, monkeypatch, command_extra=""):
+    """A stand-in voice: a program that writes one second of a vowel-like buzz and records its arguments."""
+    import sys
+    monkeypatch.setattr(voice, "VOICES_DIR", tmp_path)
+    program = tmp_path / "speaker.py"
+    program.write_text(
+        "import sys, wave, math, struct, json\n"
+        "w = wave.open(sys.argv[1], 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100)\n"
+        "def s(i):\n"
+        "    t = i / 44100; loud = 0.25 + 0.75 * (0.5 + 0.5 * math.sin(2 * math.pi * 3 * t))\n"
+        "    return loud * sum(math.sin(2 * math.pi * 150 * h * t) / h for h in range(1, 44))\n"
+        "w.writeframes(b''.join(struct.pack('<h', int(6000 * s(i))) for i in range(44100)))\n"
+        "w.close(); open(sys.argv[2], 'w').write(json.dumps(sys.argv[3:]))\n")
+    seen = tmp_path / "args.json"
+    (tmp_path / "actor.voice.json").write_text(json.dumps(
+        {"locale": "en_US", "command": f"{sys.executable} {program} {{out}} {seen} {{rate}} {command_extra}"}))
+    return seen
+
+
+def test_emotions_change_pace_level_and_colour_and_neutral_changes_nothing(tmp_path, monkeypatch):
+    import numpy as np
+    from sound_workshop import mcp_server
+    seen = _tone_voice(tmp_path, monkeypatch)
+    say = lambda **kw: voice.render_line({"voice": "actor", "text": "hello", **kw})
+    plain = say()
+    assert np.allclose(plain, say(emotion="neutral", intensity=1.0)) and np.allclose(plain, say(emotion="nonsense"))
+    assert np.allclose(plain, say(emotion="sad", intensity=0.0))
+
+    def rate_for(**kw):
+        say(**kw)
+        return int(json.loads(seen.read_text())[0])
+    # (the engine is asked for a pace that also makes up for the pitch change, so compare slow emotions)
+    assert rate_for() > rate_for(emotion="calm", intensity=1.0) > rate_for(emotion="tired", intensity=1.0)
+    assert rate_for(emotion="sad", intensity=1.0) < rate_for(emotion="sad", intensity=0.3)   # intensity scales it
+
+    level = lambda x: float(np.sqrt(np.mean(x ** 2)))
+    look = lambda x: mcp_server._analysis(x)
+    whisper, sad, angry = say(emotion="whisper", intensity=1.0), say(emotion="sad", intensity=1.0), say(emotion="angry", intensity=1.0)
+    assert level(whisper) < 0.7 * level(plain) and look(whisper)["tonality"] < look(plain)["tonality"] - 0.1
+    assert look(sad)["brightness_hz"] < look(plain)["brightness_hz"] < look(angry)["brightness_hz"]
+    assert level(angry) > level(plain)                                 # pushed, not just louder at the peak
+    shaky = say(emotion="scared", intensity=1.0)
+    assert np.all(np.isfinite(shaky)) and abs(shaky[0]) < 1e-6 and abs(shaky[-1]) < 1e-3   # faded ends: no clicks
+
+
+def test_a_sad_line_lingers_and_an_excited_one_is_cut_short(tmp_path, monkeypatch):
+    _tone_voice(tmp_path, monkeypatch)
+    def length(emotion):
+        lines = [{"speaker": "A", "voice": "actor", "text": "one", "emotion": emotion, "intensity": 1.0,
+                  "pause_after": 1.0}, {"speaker": "A", "voice": "actor", "text": "two"}]
+        return len(voice.render_story({"lines": lines})[0])
+    assert length("sad") > length("neutral") > length("excited")
+
+
+def test_an_engine_that_acts_gets_the_emotion_and_a_reference_clip_and_is_left_alone(tmp_path, monkeypatch):
+    import numpy as np
+    seen = _tone_voice(tmp_path, monkeypatch, "{emotion} {intensity} {reference}")
+    assert voice.acts_itself("actor") and voice.reference_clip("actor", "angry") == ""
+    plain = voice.render_line({"voice": "actor", "text": "hello"})
+    (tmp_path / "actor").mkdir()
+    (tmp_path / "actor" / "neutral.wav").write_bytes(b"clip")
+    acted = voice.render_line({"voice": "actor", "text": "hello", "emotion": "angry", "intensity": 0.9})
+    rate, emotion, intensity, reference = json.loads(seen.read_text())
+    assert (emotion, intensity) == ("angry", "0.90") and reference.endswith("actor/neutral.wav")   # falls back to neutral
+    assert int(rate) == 175 and np.allclose(acted, plain)        # we add nothing on top of its performance
+    (tmp_path / "actor" / "angry.wav").write_bytes(b"clip")
+    assert voice.reference_clip("actor", "angry").endswith("actor/angry.wav")

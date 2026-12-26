@@ -53,6 +53,19 @@ better, use it there too.
    recipe it wrote uses it.
 7. **Note it in `CHANGELOG.md`** under "Unreleased".
 
+## Speech
+
+`voice.py` reads a line in four steps: pick the engine for the line's voice
+(macOS `say`, a Piper model in `voices/`, or a program described by a
+`.voice.json`), change the pitch while keeping the resonances (`_keep_formants`),
+colour it with the line's emotion (`EMOTIONS`, `_delivery`), then apply the
+character effect. An emotion is a row of small numbers at full intensity; adding
+one is a row in `EMOTIONS`, a label in `EMOTION_LABEL` in `app.py`, a word in
+`reference.VOICE`, and a test that measures what it changes. An engine whose
+command takes `{emotion}` performs it itself, so nothing is added on top.
+Engines are run as separate programs with argument lists - never through a shell,
+never imported - and nothing is installed or downloaded unless the user asks.
+
 ## Making it sound better, and proving it without ears
 
 Quality work here is measured, because nobody in the loop can listen while

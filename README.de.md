@@ -170,6 +170,25 @@ nebeneinander:
   Der Befehl muss eine WAV-Datei nach `{out}` schreiben; `{rate}` steht ebenfalls
   zur Verfügung.
 
+### Emotion
+
+Jede Zeile hat eine `emotion` (neutral, calm, happy, excited, sad, angry,
+scared, tired, whisper) und eine `intensity` von 0 bis 1. Sie verändert Tempo,
+Tonhöhe, Pegel, die Pause nach der Zeile und die Klangfarbe der Stimme: Hauch
+beim Flüstern, Zittern bei Angst, eine gepresste Schärfe bei Wut, ein dumpferer
+Ton bei Trauer. Dein Assistent setzt sie Zeile für Zeile; wenn du Zeilen selbst
+schreibst, setz sie hinter den Sprecher — `Kassierer (wütend): Wir schließen.` —
+oder wähle eine für die ganze Szene.
+
+Das ist Vortrag, kein Schauspiel: Eine leichte Engine kann nicht weinen oder
+lachen. Dafür bindest du ein Sprachmodell ein, das Emotionen spielt. Ein
+`.voice.json`-Befehl darf `{emotion}` und `{intensity}` verwenden sowie
+`{reference}`: den Pfad eines kurzen Clips der Stimme in dieser Emotion, falls
+du einen unter `voices/<Stimme>/<Emotion>.wav` abgelegt hast (sonst
+`neutral.wav`). Eine Engine, die `{emotion}` annimmt, spielt sie selbst; es wird
+nichts darübergelegt. Klone nur eine Stimme, die dir gehört oder für die du eine
+klare Erlaubnis hast.
+
 Jede Stimme hat ihre eigene Lizenz. Manche ladbaren Stimmen erlauben keine
 kommerzielle Nutzung (die türkische `tr_TR-dfki-medium` steht zum Beispiel unter
 CC BY-NC-SA); lies die Karte einer Stimme, bevor du sie in einem Spiel
@@ -221,8 +240,8 @@ aufgenommenes oder KI-generiertes Audio.
 
 - Nur macOS.
 - Synthetisch, mono, 44,1 kHz.
-- Sprache ist verständlich, aber nicht gespielt: Die eingebauten Stimmen sind
-  robotisch, Stimmmodelle klingen natürlich, aber ohne Emotion.
+- Sprache wird vorgetragen, nicht gespielt: Emotionen ändern Tempo, Tonhöhe und
+  Klangfarbe, aber eine leichte Engine lacht oder weint nicht.
 - Der Assistent kann das Ergebnis nicht hören; das letzte Urteil fällt dein Ohr.
 
 ## Mitwirken

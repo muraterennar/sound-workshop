@@ -10,6 +10,7 @@ import random
 import re
 
 from .i18n import N_
+from .voice import EMOTIONS
 
 # category id -> English label (shown translated); the order is the menu order
 CATEGORIES = {
@@ -285,16 +286,20 @@ def music(mood: str = "calm", style: str = "", bars: int = 4, bpm: int = 0, loop
             "seed": rng.randrange(1, 10**6)}
 
 
-_LINE = re.compile(r"^\s*([^:\n]{1,40}?)\s*:\s*(.+)$")
+_LINE = re.compile(r"^\s*([^:\n(]{1,40}?)\s*(?:\(([^)\n]{1,24})\))?\s*:\s*(.+)$")
 _PITCHES = [0, -4, 3, -7, 5, -2]
 
 
-def scene(text: str, voices: list[str], effect: str = "none", title: str = "") -> dict:
+def scene(text: str, voices: list[str], effect: str = "none", title: str = "", emotion: str = "",
+          emotion_names: dict[str, str] | None = None) -> dict:
     """Turn "Speaker: line" text into a voice scene without any AI.
 
     Each speaker gets the next installed voice; once the voices run out, speakers
-    are told apart by pitch.
+    are told apart by pitch. "Speaker (angry): line" sets that line's emotion;
+    `emotion_names` maps the words a user may type (in their language) to emotion
+    keys, and `emotion` is used for lines that do not say.
     """
+    names = {k.lower(): v for k, v in (emotion_names or {}).items()}
     speakers: dict[str, dict] = {}
     lines = []
     for raw in text.splitlines():
@@ -302,11 +307,12 @@ def scene(text: str, voices: list[str], effect: str = "none", title: str = "") -
         if not raw:
             continue
         m = _LINE.match(raw)
-        speaker, spoken = (m.group(1), m.group(2)) if m else ("", raw)
+        speaker, mood, spoken = (m.group(1), (m.group(2) or "").strip().lower(), m.group(3)) if m else ("", "", raw)
+        feeling = names.get(mood) or (mood if mood in EMOTIONS else "") or emotion or "neutral"
         if speaker not in speakers:
             n = len(speakers)
             speakers[speaker] = {"voice": voices[n % len(voices)] if voices else "",
                                  "pitch": _PITCHES[(n // max(1, len(voices))) % len(_PITCHES)]}
         lines.append({"speaker": speaker, "text": spoken, "rate": 175, "effect": effect or "none",
-                      "pause_after": 0.35, **speakers[speaker]})
+                      "emotion": feeling, "intensity": 0.6, "pause_after": 0.35, **speakers[speaker]})
     return {"title": title or (lines[0]["text"][:30] if lines else "scene"), "lines": lines}
