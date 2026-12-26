@@ -409,3 +409,22 @@ def test_a_piper_voice_without_a_language_entry_is_still_listed(tmp_path):
         (tmp_path / f"{name}.onnx.json").write_text(json.dumps(config))
     found = {v["name"]: v["locale"] for v in voice.model_voices(tmp_path)}
     assert found == {"tr_TR-cem-high": "tr_TR", "somebody": "de_DE", "official": "en_GB"}
+
+
+def test_a_voice_dropped_into_the_folder_appears_without_restarting(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    from sound_workshop import app as app_module
+    monkeypatch.setattr(voice, "VOICES_DIR", tmp_path)
+    monkeypatch.setattr(app_module, "DEFAULT_ROOT", tmp_path / "lib", raising=False)
+    monkeypatch.setenv("SOUND_WORKSHOP_LIBRARY", str(tmp_path / "lib"))
+    qt = QApplication.instance() or QApplication([])
+    window = app_module.MainWindow()
+    try:
+        window._check_voices()
+        assert window.voc_voice.findData("xx_XX-dropped-medium") < 0
+        (tmp_path / "xx_XX-dropped-medium.onnx").write_bytes(b"x")
+        (tmp_path / "xx_XX-dropped-medium.onnx.json").write_text(json.dumps({"espeak": {"voice": "xx"}}))
+        window._check_voices()
+        assert any(v["name"] == "xx_XX-dropped-medium" for v in window.voices)
+    finally:
+        window.close()

@@ -67,7 +67,10 @@ class SystemProvider(TTSProvider):
     name = "system"
 
     def list_voices(self) -> list[dict]:
-        return [{**v, "provider": self.name} for v in _voice.system_voices()]
+        try:
+            return [{**v, "provider": self.name} for v in _voice.system_voices()]
+        except VoiceError:  # no `say` here: other providers still have their voices
+            return []
 
     def synthesize_line(self, text, voice, *, rate=175.0, **_):
         return _voice.say_line(text, voice, rate)

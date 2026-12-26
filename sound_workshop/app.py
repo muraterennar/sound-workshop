@@ -139,6 +139,8 @@ class MainWindow(QMainWindow):
         self.known: dict[str, float] = {}
         self.watch = QTimer(self, interval=2000)  # pick up sounds an assistant made through MCP
         self.watch.timeout.connect(self._check_library)
+        self.watch.timeout.connect(self._check_voices)  # and voices dropped into the voices folder
+        self.voices_seen = None
         self.watch.start()
 
         split = QSplitter(Qt.Horizontal)
@@ -634,6 +636,20 @@ class MainWindow(QMainWindow):
             text = tr("Installed voices: {names}. These are the basic ones; more natural voices can be added "
                       "for free.", names=shown)
         self.voc_voices.setText(text)
+
+    def _check_voices(self):
+        """Reload the voice lists when the voices folder or the provider settings change."""
+        try:
+            files = [f for f in voice.VOICES_DIR.iterdir() if f.suffix in (".onnx", ".json")] \
+                if voice.VOICES_DIR.is_dir() else []
+            if tts.CONFIG.is_file():
+                files.append(tts.CONFIG)
+            seen = sorted((f.name, f.stat().st_mtime, f.stat().st_size) for f in files)
+        except OSError:
+            return
+        if self.voices_seen is not None and seen != self.voices_seen:
+            self._reload_voices()
+        self.voices_seen = seen
 
     def _reload_voices(self):
         voice.forget_voices()

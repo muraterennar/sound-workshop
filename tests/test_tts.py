@@ -218,3 +218,11 @@ def test_mcp_import_tool_and_speech_warnings(settings, tmp_path, monkeypatch):
                   "voices": [{"name": "x", "locale": "en_US"}]})
         spoken = mcp_server.make_voice("t", [{"speaker": "A", "voice": "down:x", "text": "Hello there."}])
         assert spoken["warnings"] and "down" in spoken["warnings"][0]
+
+
+def test_other_providers_still_list_their_voices_when_the_system_has_none(settings, monkeypatch):
+    def no_say():
+        raise voice.VoiceError("no say here")
+    monkeypatch.setattr(voice, "system_voices", no_say)
+    settings({"name": "studio", "type": "http", "url": "http://127.0.0.1:9/tts", "voices": [{"name": "anna"}]})
+    assert [v["name"] for v in voice.list_voices()] == ["studio:anna"]

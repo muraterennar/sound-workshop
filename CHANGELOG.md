@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.7.1 — 2026-12-26
+
+- A voice dropped into `voices/`, or a change to the provider settings, shows up
+  in the window within two seconds; no restart needed.
+- Voices from external providers are still listed on a machine without the
+  macOS `say` command (this broke the Linux tests in 0.7.0).
+
 ## 0.7.0 — 2026-12-26
 
 Speech from outside: any text-to-speech service or program, and any finished WAV.
